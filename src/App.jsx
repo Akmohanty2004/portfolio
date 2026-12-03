@@ -257,7 +257,28 @@ export default function App() {
       });
     }, mainRef);
 
+    const onChainScroll = (ev) => {
+      const { deltaY = 0, immediate = false } = ev.detail || {};
+      if (!deltaY) return;
+      const maxScroll = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      if (lenisRef.current) {
+        const baseScroll =
+          typeof lenisRef.current.targetScroll === "number"
+            ? lenisRef.current.targetScroll
+            : window.scrollY;
+        const nextScroll = Math.min(maxScroll, Math.max(0, baseScroll + deltaY));
+        lenisRef.current.scrollTo(nextScroll, { immediate });
+      } else {
+        window.scrollBy({ top: deltaY, behavior: "auto" });
+      }
+    };
+    window.addEventListener("portfolio-chain-scroll", onChainScroll);
+
     return () => {
+      window.removeEventListener("portfolio-chain-scroll", onChainScroll);
       ctx.revert();
       if (tourRafRef.current) cancelAnimationFrame(tourRafRef.current);
       if (rafCallback) gsap.ticker.remove(rafCallback);

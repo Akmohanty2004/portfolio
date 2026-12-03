@@ -23,7 +23,7 @@ export function Navbar({
   };
 
   return (
-    <header className="fixed top-3.5 left-1/2 z-50 w-[min(1560px,calc(100%-24px))] -translate-x-1/2">
+    <header className="fixed top-3.5 left-1/2 z-50 w-[min(1320px,calc(100%-32px))] -translate-x-1/2 sm:w-[min(1320px,calc(100%-48px))] lg:w-[min(1320px,calc(100%-80px))]">
       {/* Creative Split Floating Minimal Header — Full-Width Edge-Aligned Layout */}
       <div className="flex items-center justify-between gap-4">
         {/* Left: Compact Floating Brand Emblem */}

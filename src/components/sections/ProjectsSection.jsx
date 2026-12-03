@@ -164,10 +164,10 @@ export function ProjectsSection({
   return (
     <section
       aria-label="Featured Projects Gallery"
-      className="pointer-events-none relative flex h-full w-full select-none flex-col justify-between px-4 pt-[74px] pb-14 sm:px-6 sm:pt-24 sm:pb-12 lg:px-8 lg:pb-5"
+      className="pointer-events-none relative flex h-full w-full select-none flex-col justify-between px-5 pt-[74px] pb-14 sm:px-8 sm:pt-24 sm:pb-12 lg:px-12 lg:pb-5"
     >
       {/* Split Grid: Left half keeps the 3D Circle open & clickable; Right half slides in active Project details */}
-      <div className="mx-auto grid h-full w-full max-w-[1560px] flex-1 grid-cols-1 items-center gap-6 lg:grid-cols-12">
+      <div className="mx-auto grid h-full w-full max-w-[1320px] flex-1 grid-cols-1 items-center gap-6 lg:grid-cols-12">
         {/* LEFT COLUMN (spans full width when centered, or 6 cols on left when inspecting right) */}
         <div
           className={`flex h-full flex-col justify-between transition-all duration-500 ${

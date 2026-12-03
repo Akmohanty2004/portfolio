@@ -1,5 +1,6 @@
 import { ArrowUp, Download, Heart, Mail, Sparkles } from "lucide-react";
 import { PROFILE } from "../../constants/portfolioData";
+import { ResponsiveScrollArea } from "../ui/ResponsiveScrollArea";
 import { GitHubIcon, LinkedInIcon } from "../ui/SocialIcons";
 
 export function ThankYouSection({ isDayMode, onNavigate, onOpenResume }) {
@@ -9,11 +10,11 @@ export function ThankYouSection({ isDayMode, onNavigate, onOpenResume }) {
   return (
     <section
       aria-label="Thank You Finale"
-      className="pointer-events-none relative flex h-full w-full items-start overflow-y-auto px-4 pt-[74px] pb-20 sm:px-6 sm:pt-24 lg:items-center lg:overflow-visible lg:px-8 lg:pt-24 lg:pb-6"
+      className="pointer-events-none relative flex h-full w-full items-start px-5 pt-[74px] pb-20 sm:px-8 sm:pt-24 lg:items-center lg:px-12 lg:pt-24 lg:pb-6"
     >
-      <div className="mx-auto grid w-full max-w-[1560px] grid-cols-1 items-center gap-3 sm:gap-5 lg:my-auto lg:grid-cols-12 lg:gap-4">
+      <div className="mx-auto grid w-full max-w-[1320px] grid-cols-1 items-center gap-3 sm:gap-5 lg:my-auto lg:grid-cols-12 lg:gap-4">
         {/* LEFT: Warm Finale Thank You Message */}
-        <div className={`pointer-events-auto py-1 sm:py-3 lg:col-span-4 lg:py-4 ${crispHalo}`}>
+        <ResponsiveScrollArea className={`pointer-events-auto max-h-[calc(100dvh-140px)] overflow-y-auto py-1 pr-1 sm:py-3 lg:col-span-4 lg:max-h-[calc(100dvh-120px)] lg:py-4 lg:pr-0 ${crispHalo}`}>
           <div
             className={`font-mono mb-2 inline-flex items-center gap-2 text-[10px] font-bold tracking-[0.2em] uppercase sm:mb-3 sm:text-xs ${
               isDayMode ? "text-amber-300" : "text-sky-300"
@@ -46,16 +47,16 @@ export function ThankYouSection({ isDayMode, onNavigate, onOpenResume }) {
               <Download size={14} /> Download Resume
             </button>
           </div>
-        </div>
+        </ResponsiveScrollArea>
 
         {/* CENTER: Wide Open Stage For Close-Up Smiling Full-Body Ashis */}
         <div className="flex flex-col items-center justify-center lg:col-span-4">
-          <div className="h-[180px] w-full sm:h-[260px] lg:h-[460px]" aria-hidden="true" />
+          <div className="h-[165px] w-full sm:h-[240px] lg:h-[400px]" aria-hidden="true" />
         </div>
 
         {/* RIGHT: Signature & Direct Connect Capsules */}
-        <div
-          className={`pointer-events-auto border-l-2 border-white/40 pl-4 py-2 sm:pl-5 sm:py-4 lg:col-span-4 lg:pl-7 ${crispHalo}`}
+        <ResponsiveScrollArea
+          className={`pointer-events-auto max-h-[calc(100dvh-140px)] overflow-y-auto border-l-2 border-white/40 pl-4 py-2 pr-1 sm:pl-5 sm:py-4 lg:col-span-4 lg:max-h-[calc(100dvh-120px)] lg:pl-6 lg:pr-0 ${crispHalo}`}
         >
           <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-widest uppercase text-emerald-300 sm:text-xs">
             <Heart size={13} className="fill-emerald-300" /> Let&apos;s Connect
@@ -104,7 +105,7 @@ export function ThankYouSection({ isDayMode, onNavigate, onOpenResume }) {
               <GitHubIcon size={15} /> GitHub
             </a>
           </div>
-        </div>
+        </ResponsiveScrollArea>
       </div>
     </section>
   );

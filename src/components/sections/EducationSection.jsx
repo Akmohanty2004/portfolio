@@ -1,20 +1,18 @@
 import { BookOpen, GraduationCap, MapPin } from "lucide-react";
 import { EDUCATION } from "../../constants/portfolioData";
 import { GlassCard } from "../ui/GlassCard";
+import { ResponsiveScrollArea } from "../ui/ResponsiveScrollArea";
 import { StageViewportSpacer } from "../ui/SectionStageCue";
 
 export function EducationSection({ isDayMode }) {
   return (
     <section
       aria-label="Education"
-      className="pointer-events-none relative flex h-full w-full select-none items-start overflow-y-auto px-4 pt-[74px] pb-20 sm:px-6 sm:pt-20 lg:items-center lg:overflow-visible lg:px-8 lg:pb-6"
+      className="pointer-events-none relative flex h-full w-full select-none items-start px-5 pt-[74px] pb-20 sm:px-8 sm:pt-20 lg:items-center lg:px-12 lg:pb-6"
     >
-      <div className="mx-auto grid w-full max-w-[1560px] grid-cols-1 items-center gap-3 sm:gap-5 lg:my-auto lg:grid-cols-12 lg:gap-8">
+      <div className="mx-auto grid w-full max-w-[1320px] grid-cols-1 items-center gap-3 sm:gap-5 lg:my-auto lg:grid-cols-12 lg:gap-8">
         {/* LEFT: Zero-Fade Open Education Details */}
-        <div
-          data-lenis-prevent
-          className="pointer-events-auto max-h-[calc(100dvh-185px)] overflow-y-auto overscroll-contain py-1 pr-1 select-text sm:py-3 lg:col-span-7 lg:max-h-none lg:overflow-visible lg:py-4 lg:pr-0"
-        >
+        <ResponsiveScrollArea className="pointer-events-auto max-h-[calc(100dvh-185px)] overflow-y-auto py-1 pr-1 select-text sm:py-3 lg:col-span-7 lg:max-h-[calc(100dvh-120px)] lg:py-4 lg:pr-0">
           <GlassCard isDayMode={isDayMode} className="border-l-2 border-white/50 pl-4 sm:pl-8">
             <span
               className={`font-mono text-[10px] font-bold tracking-widest uppercase sm:text-[11px] ${
@@ -77,7 +75,7 @@ export function EducationSection({ isDayMode }) {
               ))}
             </div>
           </GlassCard>
-        </div>
+        </ResponsiveScrollArea>
 
         {/* RIGHT: Open Stage for 3D Campus Observatory Mini-World */}
         <div className="lg:col-span-5">

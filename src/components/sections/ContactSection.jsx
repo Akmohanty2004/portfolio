@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Download, ExternalLink, Globe, Mail, MessageCircle, Phone, Send } from "lucide-react";
 import { NAV_SECTIONS, PROFILE } from "../../constants/portfolioData";
 import { GlassCard } from "../ui/GlassCard";
+import { ResponsiveScrollArea } from "../ui/ResponsiveScrollArea";
 import { StageViewportSpacer } from "../ui/SectionStageCue";
 import { GitHubIcon, LinkedInIcon } from "../ui/SocialIcons";
 
@@ -51,19 +52,16 @@ export function ContactSection({ isDayMode, onNavigate, onOpenResume }) {
   return (
     <section
       aria-label="Contact Me"
-      className="pointer-events-none relative flex h-full w-full select-none flex-col justify-between overflow-y-auto px-4 pt-[74px] pb-16 sm:px-6 sm:pt-20 lg:overflow-visible lg:px-8 lg:pb-5"
+      className="pointer-events-none relative flex h-full w-full select-none flex-col justify-between px-5 pt-[74px] pb-16 sm:px-8 sm:pt-20 lg:px-12 lg:pb-5"
     >
-      <div className="mx-auto grid w-full max-w-[1560px] flex-1 grid-cols-1 items-start gap-3 sm:gap-5 lg:items-center lg:grid-cols-12 lg:gap-8">
+      <div className="mx-auto grid w-full max-w-[1320px] flex-1 grid-cols-1 items-start gap-3 sm:gap-5 lg:items-center lg:grid-cols-12 lg:gap-8">
         {/* LEFT: Open Stage for 3D Earth & Communication Portal Mini-World */}
         <div className="lg:col-span-5">
           <StageViewportSpacer isDayMode={isDayMode} label="Drag 3D Communication Portal 360°" />
         </div>
 
         {/* RIGHT: Zero-Fade Open Contact Links & Form */}
-        <div
-          data-lenis-prevent
-          className="pointer-events-auto max-h-[calc(100dvh-235px)] overflow-y-auto overscroll-contain py-1 pr-1 select-text sm:py-3 lg:col-span-7 lg:max-h-none lg:overflow-visible lg:py-4 lg:pr-0 [text-shadow:0_1px_3px_rgba(2,6,23,0.96),0_3px_14px_rgba(15,23,42,0.85)]"
-        >
+        <ResponsiveScrollArea className="pointer-events-auto max-h-[calc(100dvh-235px)] overflow-y-auto py-1 pr-1 select-text sm:py-3 lg:col-span-7 lg:max-h-[calc(100dvh-170px)] lg:py-4 lg:pr-0 [text-shadow:0_1px_3px_rgba(2,6,23,0.96),0_3px_14px_rgba(15,23,42,0.85)]">
           <div className="mb-3.5 sm:mb-6">
             <span
               className={`font-mono text-[10px] font-bold tracking-widest uppercase sm:text-[11px] ${
@@ -215,11 +213,11 @@ export function ContactSection({ isDayMode, onNavigate, onOpenResume }) {
               </GlassCard>
             </div>
           </div>
-        </div>
+        </ResponsiveScrollArea>
       </div>
 
       {/* Hairline Footer */}
-      <footer className="pointer-events-auto mx-auto mt-2 flex w-full max-w-[1560px] select-text flex-wrap items-center justify-between gap-2 border-t border-white/25 pt-2.5 pr-20 sm:mt-4 sm:gap-4 sm:pt-4 sm:pr-24 [text-shadow:0_1px_3px_rgba(2,6,23,0.95)]">
+      <footer className="pointer-events-auto mx-auto mt-2 flex w-full max-w-[1320px] select-text flex-wrap items-center justify-between gap-2 border-t border-white/25 pt-2.5 pr-20 sm:mt-4 sm:gap-4 sm:pt-4 sm:pr-24 [text-shadow:0_1px_3px_rgba(2,6,23,0.95)]">
         <div className="flex items-center gap-3">
           <img
             src={PROFILE.photo}

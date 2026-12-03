@@ -1,20 +1,18 @@
 import { Download, Eye, Globe } from "lucide-react";
 import { CERTIFICATIONS, PROFILE } from "../../constants/portfolioData";
 import { GlassCard } from "../ui/GlassCard";
+import { ResponsiveScrollArea } from "../ui/ResponsiveScrollArea";
 import { StageViewportSpacer } from "../ui/SectionStageCue";
 
 export function CertificationsSection({ isDayMode, onHoverCert, onOpenResume }) {
   return (
     <section
       aria-label="Certifications and Resume"
-      className="pointer-events-none relative flex h-full w-full select-none items-start overflow-y-auto px-4 pt-[74px] pb-20 sm:px-6 sm:pt-20 lg:items-center lg:overflow-visible lg:px-8 lg:pb-6"
+      className="pointer-events-none relative flex h-full w-full select-none items-start px-5 pt-[74px] pb-20 sm:px-8 sm:pt-20 lg:items-center lg:px-12 lg:pb-6"
     >
-      <div className="mx-auto grid w-full max-w-[1560px] grid-cols-1 items-center gap-3 sm:gap-5 lg:my-auto lg:grid-cols-12 lg:gap-8">
+      <div className="mx-auto grid w-full max-w-[1320px] grid-cols-1 items-center gap-3 sm:gap-5 lg:my-auto lg:grid-cols-12 lg:gap-8">
         {/* LEFT: Zero-Fade Open Certifications & Resume */}
-        <div
-          data-lenis-prevent
-          className="pointer-events-auto max-h-[calc(100dvh-185px)] overflow-y-auto overscroll-contain py-1 pr-1 select-text sm:py-3 lg:col-span-6 lg:max-h-none lg:overflow-visible lg:py-4 lg:pr-0 [text-shadow:0_1px_3px_rgba(2,6,23,0.96),0_3px_14px_rgba(15,23,42,0.85)]"
-        >
+        <ResponsiveScrollArea className="pointer-events-auto max-h-[calc(100dvh-185px)] overflow-y-auto py-1 pr-1 select-text sm:py-3 lg:col-span-6 lg:max-h-[calc(100dvh-120px)] lg:py-4 lg:pr-0 [text-shadow:0_1px_3px_rgba(2,6,23,0.96),0_3px_14px_rgba(15,23,42,0.85)]">
           <div className="mb-3 sm:mb-6">
             <span
               className={`font-mono text-[10px] font-bold tracking-widest uppercase sm:text-[11px] ${
@@ -89,7 +87,7 @@ export function CertificationsSection({ isDayMode, onHoverCert, onOpenResume }) 
               </a>
             </div>
           </div>
-        </div>
+        </ResponsiveScrollArea>
 
         {/* RIGHT: Open Stage for 3D Trophy & Certificate Hall Mini-World */}
         <div className="lg:col-span-6">
