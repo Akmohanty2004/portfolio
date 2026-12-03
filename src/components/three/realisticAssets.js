@@ -62,45 +62,174 @@ export function createRealisticCloudTexture() {
 }
 
 /**
- * Realistic organic foliage cluster texture (feathered botanical leaf tufts, zero plastic bubbles).
+ * Realistic furrowed wood bark texture with natural vertical grain & subtle lichen moss near the roots.
  */
-export function createFoliageCanopyTexture(baseHex = "#166534", highlightHex = "#4ade80") {
+export function createRealisticBarkTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, 512);
+  baseGrad.addColorStop(0, "#4f3727");
+  baseGrad.addColorStop(0.75, "#3e2b1d");
+  baseGrad.addColorStop(1, "#2a2819");
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, 256, 512);
+
+  for (let i = 0; i < 220; i++) {
+    const x = seeded(i * 4 + 1) * 256;
+    const y = seeded(i * 4 + 2) * 512;
+    const h = 30 + seeded(i * 4 + 3) * 110;
+    const w = 1.5 + seeded(i * 4 + 4) * 5;
+    ctx.fillStyle =
+      seeded(i * 7) > 0.48 ? "rgba(22, 13, 8, 0.55)" : "rgba(116, 86, 62, 0.34)";
+    ctx.fillRect(x, y, w, h);
+  }
+
+  for (let i = 0; i < 65; i++) {
+    const mx = seeded(i * 5 + 31) * 256;
+    const my = 385 + seeded(i * 5 + 32) * 125;
+    const mr = 4 + seeded(i * 5 + 33) * 12;
+    ctx.fillStyle = "rgba(58, 95, 42, 0.36)";
+    ctx.beginPath();
+    ctx.arc(mx, my, mr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Natural meadow grass surface texture with subtle multi-tone clover/blade variation.
+ */
+export function createGrassGroundTexture() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#3f7d3a";
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 4200; i++) {
+    const x = seeded(i * 3 + 11) * 512;
+    const y = seeded(i * 3 + 12) * 512;
+    const bladeW = 1.2 + seeded(i * 3 + 13) * 2.2;
+    const bladeH = 4 + seeded(i * 3 + 14) * 7;
+    const tone = seeded(i * 5 + 17);
+    ctx.fillStyle =
+      tone > 0.68
+        ? "rgba(101, 163, 62, 0.38)"
+        : tone > 0.34
+          ? "rgba(42, 92, 40, 0.4)"
+          : "rgba(77, 134, 58, 0.35)";
+    ctx.fillRect(x, y, bladeW, bladeH);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(28, 34);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Dense botanical foliage sprig texture (deep interior shade, mid-canopy leaves, sunlit tips)
+ * designed for crisp alpha-cutout 3D foliage with zero transparency sorting artifacts.
+ */
+export function createFoliageCanopyTexture(
+  shadowHex = "#113d22",
+  midHex = "#1f6a37",
+  highlightHex = "#57b847"
+) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 384;
+  canvas.height = 384;
+  const ctx = canvas.getContext("2d");
+
+  const paintLeafCluster = (count, radiusScale, minLen, maxLen, alphaMin, colorFn) => {
+    for (let i = 0; i < count; i++) {
+      const ang = seeded(i * 4 + radiusScale * 13) * Math.PI * 2;
+      const dist = Math.pow(seeded(i * 4 + radiusScale * 17 + 1), 0.58) * (152 * radiusScale);
+      const cx = 192 + Math.cos(ang) * dist;
+      const cy = 192 + Math.sin(ang) * dist;
+      const len = minLen + seeded(i * 4 + 3) * (maxLen - minLen);
+      const wid = len * (0.44 + seeded(i * 4 + 4) * 0.22);
+      const rot = ang + (seeded(i * 5 + 9) - 0.5) * 1.4;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot);
+      ctx.globalAlpha = alphaMin + seeded(i * 11 + 2) * (1 - alphaMin);
+      ctx.fillStyle = colorFn(cx, cy, i);
+
+      // Tapered organic leaf silhouette
+      ctx.beginPath();
+      ctx.moveTo(-len, 0);
+      ctx.quadraticCurveTo(0, -wid, len, 0);
+      ctx.quadraticCurveTo(0, wid, -len, 0);
+      ctx.fill();
+      ctx.restore();
+    }
+  };
+
+  // Back ambient-occlusion layer
+  paintLeafCluster(220, 0.92, 13, 21, 0.85, () => shadowHex);
+  // Rich body leaf clusters
+  paintLeafCluster(320, 0.96, 10, 18, 0.82, (_x, _y, i) =>
+    seeded(i * 9 + 7) > 0.3 ? midHex : shadowHex
+  );
+  // Top sunlit leaf highlights
+  paintLeafCluster(160, 0.86, 8, 15, 0.78, (_x, y, i) =>
+    y < 210 || seeded(i * 13) > 0.45 ? highlightHex : midHex
+  );
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Conifer / Pine bough texture with outward radiating needle sprays for layered spruce trees.
+ */
+export function createPineBoughTexture() {
   const canvas = document.createElement("canvas");
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext("2d");
 
-  const midHex = baseHex === "#14532d" ? "#1e6b3a" : "#228b4d";
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, "#1d5c33");
+  grad.addColorStop(0.55, "#154728");
+  grad.addColorStop(1, "#0d2e1a");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
 
-  for (let i = 0; i < 240; i++) {
-    const ang = seeded(i * 3 + 1) * Math.PI * 2;
-    const dist = Math.pow(seeded(i * 3 + 2), 0.62) * 94;
-    const cx = 128 + Math.cos(ang) * dist;
-    const cy = 128 + Math.sin(ang) * dist;
-    const rx = 10 + seeded(i * 3 + 3) * 14;
-    const ry = 5 + seeded(i * 3 + 4) * 7;
-    const leafRot = seeded(i * 5 + 9) * Math.PI * 2;
-
-    const shadeRoll = seeded(i * 7 + 13);
-    let col = baseHex;
-    if (cy < 126 && shadeRoll > 0.58) {
-      col = highlightHex;
-    } else if (shadeRoll > 0.25) {
-      col = midHex;
-    }
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(leafRot);
-    ctx.globalAlpha = 0.78 + seeded(i * 11) * 0.22;
-    ctx.fillStyle = col;
+  for (let i = 0; i < 420; i++) {
+    const x = seeded(i * 3 + 1) * 256;
+    const y = seeded(i * 3 + 2) * 256;
+    const ang = -Math.PI / 2 + (seeded(i * 3 + 3) - 0.5) * 1.1;
+    const len = 8 + seeded(i * 3 + 4) * 14;
+    ctx.strokeStyle =
+      seeded(i * 5 + 9) > 0.65
+        ? "rgba(74, 158, 92, 0.65)"
+        : "rgba(14, 42, 24, 0.7)";
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

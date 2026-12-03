@@ -4,12 +4,14 @@ import * as THREE from "three";
 import { SCENE_ART } from "../../constants/portfolioData";
 import {
   createFoliageCanopyTexture,
+  createGrassGroundTexture,
   createPathwayTexture,
+  createPineBoughTexture,
+  createRealisticBarkTexture,
   createRealisticCloudTexture,
   createRealisticEarthTexture,
   createRealisticRingTexture,
   createRealisticSaturnTexture,
-  createStarSpriteTexture,
 } from "./realisticAssets";
 
 const seeded = (seed) => {
@@ -21,6 +23,28 @@ const smoothstep = (edge0, edge1, x) => {
   const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 };
+
+/**
+ * Shared terrain heightfield so hillsides frame roads/pedestals smoothly and sink around the lake.
+ * Terrain plane sits at world Z center -110, so local vz = worldZ + 110.
+ */
+function sampleDayTerrainY(worldX, worldZ) {
+  const roadDist = Math.max(0, Math.abs(worldX) - 8.4);
+  const valleyRamp = Math.min(roadDist / 6.5, 1);
+  const hills =
+    (Math.sin(worldX * 0.075) * 1.35 +
+      Math.cos((worldZ + 110) * 0.05) * 1.15 +
+      Math.pow(roadDist / 24, 1.32) * 3.2) *
+    valleyRamp;
+
+  // Gently carve basin around alpine lake centered at (-15, -52)
+  const lakeDx = worldX + 15;
+  const lakeDz = worldZ + 52;
+  const lakeDist = Math.hypot(lakeDx, lakeDz);
+  const lakeCarve = lakeDist < 14 ? smoothstep(14, 7.5, lakeDist) * 0.65 : 0;
+
+  return hills - 0.14 - lakeCarve;
+}
 
 function lerpThreeStage(targetCol, colA, colMid, colB, t) {
   if (t <= 0.5) {
@@ -37,7 +61,8 @@ function collectFadeItems(group) {
       const mat = obj.material;
       const baseOpacity =
         typeof obj.userData?.baseOpacity === "number" ? obj.userData.baseOpacity : 1;
-      items.push({ mat, baseOpacity });
+      const isOpaqueSolid = Boolean(obj.userData?.isOpaqueSolid);
+      items.push({ mat, baseOpacity, isOpaqueSolid });
     }
   });
   return items;
@@ -52,9 +77,16 @@ function applyCachedFade(items, group, alpha, prevAlphaRef) {
   group.visible = isVisible;
   if (!isVisible) return;
 
+  const isSettled = alpha >= 0.99;
   for (let i = 0; i < items.length; i++) {
-    const { mat, baseOpacity } = items[i];
-    mat.opacity = baseOpacity * alpha;
+    const { mat, baseOpacity, isOpaqueSolid } = items[i];
+    if (isOpaqueSolid) {
+      mat.transparent = !isSettled;
+      mat.depthWrite = isSettled;
+      mat.opacity = isSettled ? baseOpacity : baseOpacity * alpha;
+    } else {
+      mat.opacity = baseOpacity * alpha;
+    }
   }
 }
 
@@ -101,6 +133,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
   const bgColorRef = useRef(null);
   const fogRef = useRef(null);
   const skyShaderRef = useRef(null);
+  const starShaderRef = useRef(null);
   const fresnelShaderRef = useRef(null);
   const waterShaderRef = useRef(null);
 
@@ -112,6 +145,14 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       uSunDir: { value: new THREE.Vector3(0.14, 0.16, -0.97).normalize() },
       uTwilightGlow: { value: 0 },
       uDayFactor: { value: 0 },
+    }),
+    []
+  );
+  const starUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uAlpha: { value: 1 },
+      uPixelRatio: { value: 1.5 },
     }),
     []
   );
@@ -128,7 +169,6 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
   const prevNightAlphaRef = useRef(-1);
   const prevDayAlphaRef = useRef(-1);
 
-  const starsMatRef = useRef(null);
   const hemiRef = useRef(null);
   const sunLightRef = useRef(null);
   const rimLightRef = useRef(null);
@@ -177,10 +217,13 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
     dayVistaTex.repeat.set(2, 1);
 
     const verticalFade = createCylinderVerticalFadeTexture();
-    const sprite = createStarSpriteTexture();
     const cloudTex = createRealisticCloudTexture();
-    const leafDarkTex = createFoliageCanopyTexture("#14532d", "#22c55e");
-    const leafMidTex = createFoliageCanopyTexture("#166534", "#4ade80");
+    const barkTex = createRealisticBarkTexture();
+    const grassTex = createGrassGroundTexture();
+    const pineTex = createPineBoughTexture();
+    const leafDarkTex = createFoliageCanopyTexture("#103c20", "#1b6333", "#4ba346");
+    const leafMidTex = createFoliageCanopyTexture("#154a28", "#237a40", "#65bf54");
+    const leafWarmTex = createFoliageCanopyTexture("#274d1b", "#457d2b", "#92bf47");
     const earthTex = createRealisticEarthTexture();
     const saturnTex = createRealisticSaturnTexture();
     const ringTex = createRealisticRingTexture();
@@ -192,10 +235,13 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       nightGalaxyTex,
       dayVistaTex,
       verticalFade,
-      sprite,
       cloudTex,
+      barkTex,
+      grassTex,
+      pineTex,
       leafDarkTex,
       leafMidTex,
+      leafWarmTex,
       earthTex,
       saturnTex,
       ringTex,
@@ -219,45 +265,93 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
   }, []);
 
   const dayGrassGeo = useMemo(() => {
-    const geo = new THREE.PlaneGeometry(260, 310, 48, 72);
+    const geo = new THREE.PlaneGeometry(260, 310, 96, 96);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const vx = pos.getX(i);
       const vz = pos.getZ(i);
-      const roadDist = Math.max(0, Math.abs(vx) - 4.2);
-      const undulate =
-        (Math.sin(vx * 0.08) * 1.4 + Math.cos(vz * 0.05) * 1.2 + Math.pow(roadDist / 24, 1.35) * 3.5) *
-        Math.min(roadDist / 5, 1);
-      pos.setY(i, undulate - 0.14);
+      const worldZ = vz - 110;
+      pos.setY(i, sampleDayTerrainY(vx, worldZ));
     }
     geo.computeVertexNormals();
     return geo;
   }, []);
 
+  // Astronomical Starfield: Spherical Celestial Dome + Dense Tilted Milky Way Galactic Band
   const starGeo = useMemo(() => {
-    const count = 2400;
+    const count = 4400;
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    const phases = new Float32Array(count);
+    const speeds = new Float32Array(count);
+
+    // Authentic stellar blackbody color distribution (O/B blue-white -> F/G solar -> K amber)
     const palette = [
+      new THREE.Color("#cbe4ff"),
+      new THREE.Color("#e8f2ff"),
       new THREE.Color("#ffffff"),
-      new THREE.Color("#e0f2fe"),
-      new THREE.Color("#bae6fd"),
-      new THREE.Color("#c084fc"),
-      new THREE.Color("#fde68a"),
+      new THREE.Color("#ffffff"),
+      new THREE.Color("#fff4dc"),
+      new THREE.Color("#ffe5b8"),
+      new THREE.Color("#ffd09b"),
     ];
+
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = (seeded(i * 3 + 1) - 0.5) * 240;
-      pos[i * 3 + 1] = -4 + seeded(i * 3 + 2) * 110;
-      pos[i * 3 + 2] = 35 - seeded(i * 3 + 3) * 290;
-      const c = palette[i % palette.length];
-      col[i * 3] = c.r;
-      col[i * 3 + 1] = c.g;
-      col[i * 3 + 2] = c.b;
+      const isMilkyWay = i >= 2900;
+      let sx;
+      let sy;
+      let sz;
+
+      if (isMilkyWay) {
+        // Diagonal galactic plane sweeping overhead through night journey
+        const tBand = seeded(i * 5 + 1) * Math.PI * 2;
+        const spread = (seeded(i * 5 + 2) + seeded(i * 5 + 3) - 1) * 0.24;
+        const rad = 175 + seeded(i * 5 + 4) * 65;
+        const rawX = Math.cos(tBand) * rad;
+        const rawY = Math.sin(tBand) * rad;
+        const rawZ = spread * rad;
+        // Tilt band 38 deg across sky dome
+        const tilt = 0.66;
+        sx = rawX * Math.cos(tilt) - rawZ * Math.sin(tilt);
+        sy = Math.abs(rawY) * 0.88 - 8;
+        sz = -95 + (rawX * Math.sin(tilt) + rawZ * Math.cos(tilt)) * 1.15;
+      } else {
+        const theta = seeded(i * 4 + 11) * Math.PI * 2;
+        const cosPhi = -0.12 + seeded(i * 4 + 12) * 1.12;
+        const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
+        const rad = 155 + seeded(i * 4 + 13) * 95;
+        sx = Math.cos(theta) * sinPhi * rad;
+        sy = cosPhi * rad * 0.82;
+        sz = -95 + Math.sin(theta) * sinPhi * rad * 1.25;
+      }
+
+      pos[i * 3] = sx;
+      pos[i * 3 + 1] = sy;
+      pos[i * 3 + 2] = sz;
+
+      const c = palette[Math.floor(seeded(i * 7 + 3) * palette.length)];
+      const dim = isMilkyWay ? 0.62 + seeded(i * 9) * 0.38 : 0.72 + seeded(i * 9) * 0.28;
+      col[i * 3] = c.r * dim;
+      col[i * 3 + 1] = c.g * dim;
+      col[i * 3 + 2] = c.b * dim;
+
+      // Realistic magnitude curve (many crisp pinpoints, select bright landmark stars)
+      const magRoll = seeded(i * 11 + 5);
+      sizes[i] = isMilkyWay
+        ? 1.1 + Math.pow(magRoll, 2.8) * 3.0
+        : 1.4 + Math.pow(magRoll, 3.4) * 5.8;
+      phases[i] = seeded(i * 13 + 7) * Math.PI * 2;
+      speeds[i] = 1.1 + seeded(i * 17 + 9) * 2.4;
     }
+
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    geo.setAttribute("aSize", new THREE.BufferAttribute(sizes, 1));
+    geo.setAttribute("aPhase", new THREE.BufferAttribute(phases, 1));
+    geo.setAttribute("aSpeed", new THREE.BufferAttribute(speeds, 1));
     return geo;
   }, []);
 
@@ -272,6 +366,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
   }, []);
 
   const trees = useMemo(() => {
+    const speciesOrder = ["oak", "pine", "oak", "blossom", "pine"];
     return Array.from({ length: 56 }).map((_, i) => {
       const z = 10 - i * 4.5;
       const side = i % 2 === 0 ? -1 : 1;
@@ -295,12 +390,18 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
         clearContact ||
         clearThankYou
           ? 13.5
-          : 7.8;
+          : 9.2;
+      const x = side * (baseDist + seeded(i * 3 + 5) * 18);
+      const lakeAvoidDist = Math.hypot(x + 15, z + 52);
+      const safeX = lakeAvoidDist < 12.2 ? -30 : x;
       return {
-        x: side * (baseDist + seeded(i * 3 + 5) * 18),
+        x: safeX,
+        y: sampleDayTerrainY(safeX, z),
         z,
-        scale: 0.9 + seeded(i * 3 + 6) * 0.65,
-        rot: seeded(i * 3 + 7) * Math.PI,
+        scale: 0.92 + seeded(i * 3 + 6) * 0.65,
+        rot: seeded(i * 3 + 7) * Math.PI * 2,
+        species: speciesOrder[i % speciesOrder.length],
+        lean: (seeded(i * 5 + 19) - 0.5) * 0.08,
       };
     });
   }, []);
@@ -362,9 +463,9 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       vistaDawn: new THREE.Color("#fdba74"),
       vistaDay: new THREE.Color("#ffffff"),
 
-      grassNight: new THREE.Color("#0b1917"),
-      grassDawn: new THREE.Color("#4b632c"),
-      grassDay: new THREE.Color("#3f7d3a"),
+      grassNight: new THREE.Color("#182536"),
+      grassDawn: new THREE.Color("#e8c391"),
+      grassDay: new THREE.Color("#ffffff"),
 
       cloudDawn: new THREE.Color("#fdba74"),
       cloudDay: new THREE.Color("#ffffff"),
@@ -496,10 +597,14 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       rimLightRef.current.intensity = THREE.MathUtils.lerp(2.0, 0.25, b);
     }
 
-    // Smooth cached cross-dissolve of Night & Day 3D world layers (zero traversal/depth snap)
+    // Smooth cached cross-dissolve of Night & Day 3D world layers
     applyCachedFade(nightFadeItemsRef.current, nightGroupRef.current, nightAlpha, prevNightAlphaRef);
     applyCachedFade(dayFadeItemsRef.current, dayGroupRef.current, dayAlpha, prevDayAlphaRef);
-    if (starsMatRef.current) starsMatRef.current.opacity = nightAlpha * 0.95;
+    if (starShaderRef.current) {
+      starShaderRef.current.uniforms.uTime.value = t;
+      starShaderRef.current.uniforms.uAlpha.value = nightAlpha;
+      starShaderRef.current.uniforms.uPixelRatio.value = Math.min(state.gl.getPixelRatio(), 2);
+    }
 
     // Animated rising / setting sun orb + radial atmospheric corona + dawn mountain/grass/cloud lighting
     if (sunOrbRef.current && sunOrbMatRef.current) {
@@ -530,7 +635,10 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       dayGrassMeshRef.current.visible = terrainAlpha > 0.004;
     }
     if (dayGrassMatRef.current) {
-      dayGrassMatRef.current.opacity = terrainAlpha;
+      const grassSettled = terrainAlpha >= 0.99;
+      dayGrassMatRef.current.transparent = !grassSettled;
+      dayGrassMatRef.current.depthWrite = grassSettled;
+      dayGrassMatRef.current.opacity = grassSettled ? 1 : terrainAlpha;
       lerpThreeStage(
         dayGrassMatRef.current.color,
         palette.grassNight,
@@ -547,7 +655,10 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
         pathDayMeshRef.current.visible = b > 0.004;
       }
       if (pathDayMatRef.current) {
-        pathDayMatRef.current.opacity = b;
+        const pathSettled = b >= 0.99;
+        pathDayMatRef.current.transparent = !pathSettled;
+        pathDayMatRef.current.depthWrite = pathSettled;
+        pathDayMatRef.current.opacity = pathSettled ? 1 : b;
       }
       [curbLeftMatRef.current, curbRightMatRef.current].forEach((cm) => {
         if (!cm) return;
@@ -726,7 +837,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
         <planeGeometry args={[6.4, 290]} />
         <meshStandardMaterial map={textures.pathNightTex} roughness={0.68} metalness={0.22} />
       </mesh>
-      <mesh ref={pathDayMeshRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.015, -110]} receiveShadow>
+      <mesh ref={pathDayMeshRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, -110]} receiveShadow>
         <planeGeometry args={[6.4, 290]} />
         <meshStandardMaterial
           ref={pathDayMatRef}
@@ -734,8 +845,10 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
           transparent
           opacity={isDayMode ? 1 : 0}
           depthWrite={false}
-          roughness={0.78}
-          metalness={0.08}
+          polygonOffset
+          polygonOffsetFactor={-1}
+          roughness={0.82}
+          metalness={0.05}
         />
       </mesh>
 
@@ -810,22 +923,60 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
           />
         </mesh>
 
-        <points geometry={starGeo} renderOrder={-6}>
-          <pointsMaterial
-            ref={starsMatRef}
-            size={0.58}
-            map={textures.sprite}
-            vertexColors
+        <points geometry={starGeo} renderOrder={-7} userData={{ isCustomShader: true }}>
+          <shaderMaterial
+            ref={starShaderRef}
             transparent
-            opacity={0.95}
-            blending={THREE.AdditiveBlending}
             depthWrite={false}
+            blending={THREE.AdditiveBlending}
             fog={false}
+            vertexColors
+            uniforms={starUniforms}
+            vertexShader={`
+              attribute float aSize;
+              attribute float aPhase;
+              attribute float aSpeed;
+              uniform float uTime;
+              uniform float uPixelRatio;
+              varying vec3 vColor;
+              varying float vTwinkle;
+              varying float vSize;
+              void main() {
+                vColor = color;
+                vSize = aSize;
+                vTwinkle = 0.7 + 0.3 * sin(uTime * aSpeed + aPhase);
+                vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+                gl_PointSize = clamp(aSize * uPixelRatio * (215.0 / max(-mvPos.z, 20.0)), 1.4, 16.0);
+                gl_Position = projectionMatrix * mvPos;
+              }
+            `}
+            fragmentShader={`
+              uniform float uAlpha;
+              varying vec3 vColor;
+              varying float vTwinkle;
+              varying float vSize;
+              void main() {
+                vec2 uv = gl_PointCoord - vec2(0.5);
+                float d = length(uv);
+                if (d > 0.5) discard;
+
+                float core = exp(-d * 18.0);
+                float halo = exp(-d * 5.8) * 0.45;
+                float spikeMask = smoothstep(4.2, 6.8, vSize);
+                float spikeX = exp(-abs(uv.y) * 28.0) * exp(-abs(uv.x) * 4.5);
+                float spikeY = exp(-abs(uv.x) * 28.0) * exp(-abs(uv.y) * 4.5);
+                float spikes = (spikeX + spikeY) * 0.55 * spikeMask;
+
+                float intensity = (core + halo + spikes) * vTwinkle;
+                vec3 starRGB = mix(vColor, vec3(1.0), core * 0.65);
+                gl_FragColor = vec4(starRGB * intensity, clamp(intensity * uAlpha, 0.0, 1.0));
+              }
+            `}
           />
         </points>
 
         <group position={[-18, 12, -34]}>
-          <mesh ref={planet1Ref}>
+          <mesh ref={planet1Ref} userData={{ isOpaqueSolid: true }}>
             <sphereGeometry args={[6.0, 48, 48]} />
             <meshStandardMaterial
               map={textures.earthTex}
@@ -867,7 +1018,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
         </group>
 
         <group position={[19, 10, -48]}>
-          <mesh ref={planet2Ref}>
+          <mesh ref={planet2Ref} userData={{ isOpaqueSolid: true }}>
             <sphereGeometry args={[4.2, 48, 48]} />
             <meshStandardMaterial map={textures.saturnTex} transparent roughness={0.72} fog={false} />
           </mesh>
@@ -887,29 +1038,34 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
           </mesh>
         </group>
 
-        <mesh ref={moonRef} position={[-11, 8.5, -78]}>
+        <mesh ref={moonRef} position={[-11, 8.5, -78]} userData={{ isOpaqueSolid: true }}>
           <sphereGeometry args={[2.1, 32, 32]} />
           <meshStandardMaterial color="#cbd5e1" transparent roughness={0.92} fog={false} />
         </mesh>
 
         <group ref={shipRef}>
-          <mesh rotation={[0, 0, Math.PI / 2]}>
+          <mesh rotation={[0, 0, Math.PI / 2]} userData={{ isOpaqueSolid: true }}>
             <coneGeometry args={[0.32, 1.7, 16]} />
             <meshStandardMaterial color="#cbd5e1" transparent metalness={0.85} roughness={0.25} />
           </mesh>
-          <mesh position={[-0.2, 0, 0]}>
+          <mesh position={[-0.2, 0, 0]} userData={{ isOpaqueSolid: true }}>
             <boxGeometry args={[0.5, 0.06, 1.9]} />
             <meshStandardMaterial color="#1e293b" transparent metalness={0.8} roughness={0.3} />
           </mesh>
           <mesh position={[-0.9, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
             <cylinderGeometry args={[0.14, 0.2, 0.25, 16]} />
-            <meshBasicMaterial color="#38bdf8" transparent />
+            <meshBasicMaterial color="#38bdf8" transparent depthWrite={false} />
           </mesh>
         </group>
 
         <group ref={asteroidsRef}>
           {asteroids.map((a, idx) => (
-            <mesh key={idx} position={[a.x, a.y, a.z]} scale={a.scale}>
+            <mesh
+              key={idx}
+              position={[a.x, a.y, a.z]}
+              scale={a.scale}
+              userData={{ isOpaqueSolid: true }}
+            >
               <dodecahedronGeometry args={[1, 0]} />
               <meshStandardMaterial color="#334155" transparent roughness={0.92} metalness={0.15} />
             </mesh>
@@ -965,24 +1121,26 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
         ref={dayGrassMeshRef}
         geometry={dayGrassGeo}
         position={[0, 0, -110]}
-        renderOrder={1}
+        renderOrder={-1}
         receiveShadow
       >
         <meshStandardMaterial
           ref={dayGrassMatRef}
-          color="#3f7d3a"
+          map={textures.grassTex}
+          color="#ffffff"
           transparent
           opacity={0}
           depthWrite={false}
           roughness={0.94}
+          metalness={0.02}
         />
       </mesh>
 
       <mesh
         ref={waterMeshRef}
         rotation={[-Math.PI / 2, 0, 0]}
-        position={[-15, 0.02, -52]}
-        renderOrder={1}
+        position={[-15, 0.03, -52]}
+        renderOrder={0}
         userData={{ isCustomShader: true }}
       >
         <circleGeometry args={[10.5, 48]} />
@@ -1003,11 +1161,15 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
             uniform float uAlpha;
             varying vec2 vUv;
             void main() {
-              float r = sin(vUv.x * 32.0 + uTime * 2.2) * cos(vUv.y * 28.0 - uTime * 1.8);
-              vec3 deep = vec3(0.03, 0.35, 0.62);
-              vec3 sky = vec3(0.45, 0.78, 0.96);
-              vec3 col = mix(deep, sky, 0.38 + r * 0.14);
-              gl_FragColor = vec4(col, uAlpha);
+              float dist = length(vUv - vec2(0.5));
+              float edgeFade = smoothstep(0.5, 0.43, dist);
+              float wave1 = sin(vUv.x * 32.0 + uTime * 2.1) * cos(vUv.y * 28.0 - uTime * 1.6);
+              float wave2 = sin((vUv.x + vUv.y) * 22.0 - uTime * 1.4);
+              vec3 deep = vec3(0.04, 0.36, 0.64);
+              vec3 sky = vec3(0.52, 0.82, 0.98);
+              float shimmer = smoothstep(0.55, 0.95, (wave1 + wave2) * 0.5 + 0.35) * 0.16;
+              vec3 col = mix(deep, sky, 0.36 + wave1 * 0.12) + vec3(shimmer);
+              gl_FragColor = vec4(col, uAlpha * edgeFade);
             }
           `}
         />
@@ -1035,47 +1197,157 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
           ))}
         </group>
 
-        {trees.map((tr, i) => (
-          <group key={i} position={[tr.x, 0, tr.z]} scale={tr.scale} rotation={[0, tr.rot, 0]}>
-            <mesh position={[0, 1.35, 0]} renderOrder={2} castShadow>
-              <cylinderGeometry args={[0.13, 0.24, 2.7, 8]} />
-              <meshStandardMaterial color="#4a3121" transparent roughness={0.95} />
-            </mesh>
-            {[
-              [0, 3.05, 0, 3.1, textures.leafDarkTex],
-              [-0.45, 2.55, 0.25, 2.35, textures.leafMidTex],
-              [0.45, 2.65, -0.2, 2.25, textures.leafMidTex],
-              [0, 3.85, 0.1, 2.45, textures.leafMidTex],
-            ].map(([lx, ly, lz, ls, ltex], k) => (
-              <mesh key={k} position={[lx, ly, lz]} rotation={[0, k * 0.9, 0]} renderOrder={2}>
-                <planeGeometry args={[ls, ls]} />
+        {trees.map((tr, i) => {
+          const isPine = tr.species === "pine";
+          const canopyTex =
+            tr.species === "blossom"
+              ? textures.leafWarmTex
+              : i % 2 === 0
+                ? textures.leafDarkTex
+                : textures.leafMidTex;
+          return (
+            <group
+              key={i}
+              position={[tr.x, tr.y, tr.z]}
+              scale={tr.scale}
+              rotation={[tr.lean, tr.rot, tr.lean * 0.6]}
+            >
+              {/* Flared Mossy Root Base + Textured Bark Trunk */}
+              <mesh position={[0, 0.22, 0]} userData={{ isOpaqueSolid: true }} receiveShadow>
+                <cylinderGeometry args={[0.24, 0.36, 0.44, 9]} />
+                <meshStandardMaterial map={textures.barkTex} roughness={0.96} />
+              </mesh>
+              <mesh
+                position={[0, 1.38, 0]}
+                userData={{ isOpaqueSolid: true }}
+                castShadow
+                receiveShadow
+              >
+                <cylinderGeometry args={[0.11, 0.24, 2.55, 9]} />
+                <meshStandardMaterial map={textures.barkTex} roughness={0.94} />
+              </mesh>
+
+              {isPine ? (
+                /* Tall Layered Alpine Pine / Spruce Tiers */
+                <group>
+                  {[
+                    [1.85, 1.52, 1.9, "#b8d6bd", 0],
+                    [2.85, 1.24, 1.65, "#d2ebd5", 0.5],
+                    [3.75, 0.95, 1.4, "#eaf8eb", 1.1],
+                    [4.55, 0.62, 1.15, "#ffffff", 1.7],
+                  ].map(([ty, trRad, th, tint, yRot], k) => (
+                    <mesh
+                      key={k}
+                      position={[0, ty, 0]}
+                      rotation={[0, yRot, 0]}
+                      userData={{ isOpaqueSolid: true }}
+                      castShadow
+                      receiveShadow
+                    >
+                      <coneGeometry args={[trRad, th, 11]} />
+                      <meshStandardMaterial
+                        map={textures.pineTex}
+                        color={tint}
+                        roughness={0.88}
+                      />
+                    </mesh>
+                  ))}
+                </group>
+              ) : (
+                /* Broad Sculpted Multi-Limb Meadow Oak / Orchard Tree */
+                <group>
+                  {[
+                    [-0.36, 2.25, 0.14, 0.46, 0.2],
+                    [0.34, 2.38, -0.16, -0.44, -0.22],
+                  ].map(([bx, by, bz, rz, rx], bIdx) => (
+                    <mesh
+                      key={bIdx}
+                      position={[bx, by, bz]}
+                      rotation={[rx, 0, rz]}
+                      userData={{ isOpaqueSolid: true }}
+                      castShadow
+                    >
+                      <cylinderGeometry args={[0.045, 0.085, 1.05, 7]} />
+                      <meshStandardMaterial map={textures.barkTex} roughness={0.95} />
+                    </mesh>
+                  ))}
+
+                  {/* Volumetric 3D Sculpted Sunlit Foliage Crown Lobes */}
+                  {[
+                    [0, 3.35, 0, 1.08, "#ffffff"],
+                    [-0.68, 2.88, 0.36, 0.84, "#dff4e2"],
+                    [0.66, 2.95, -0.28, 0.82, "#effaef"],
+                    [0.08, 3.85, 0.22, 0.78, "#ffffff"],
+                  ].map(([fx, fy, fz, fRad, tint], fIdx) => (
+                    <mesh
+                      key={fIdx}
+                      position={[fx, fy, fz]}
+                      userData={{ isOpaqueSolid: true }}
+                      castShadow
+                      receiveShadow
+                    >
+                      <dodecahedronGeometry args={[fRad, 1]} />
+                      <meshStandardMaterial
+                        map={canopyTex}
+                        color={tint}
+                        roughness={0.88}
+                      />
+                    </mesh>
+                  ))}
+
+                  {/* Crisp Alpha-Cutout Outer Botanical Leaf Sprays (Z-buffered) */}
+                  {[
+                    [0, 3.15, 0.78, 2.55, 0.22],
+                    [0.72, 3.1, -0.42, 2.35, 1.9],
+                    [-0.68, 3.05, -0.45, 2.35, -1.8],
+                  ].map(([lx, ly, lz, ls, ry], lIdx) => (
+                    <mesh
+                      key={lIdx}
+                      position={[lx, ly, lz]}
+                      rotation={[0, ry, 0]}
+                      userData={{ isOpaqueSolid: true }}
+                    >
+                      <planeGeometry args={[ls, ls]} />
+                      <meshStandardMaterial
+                        map={canopyTex}
+                        alphaTest={0.52}
+                        roughness={0.9}
+                        side={THREE.DoubleSide}
+                      />
+                    </mesh>
+                  ))}
+                </group>
+              )}
+
+              <mesh position={[0.78, 0.14, 0.45]} userData={{ isOpaqueSolid: true }}>
+                <dodecahedronGeometry args={[0.14, 0]} />
                 <meshStandardMaterial
-                  map={ltex}
-                  transparent
-                  alphaTest={0.22}
-                  depthWrite={false}
-                  roughness={0.9}
-                  side={THREE.DoubleSide}
+                  color={i % 2 === 0 ? "#f472b6" : "#facc15"}
+                  roughness={0.75}
                 />
               </mesh>
-            ))}
-            <mesh position={[0.75, 0.14, 0.45]} renderOrder={2}>
-              <dodecahedronGeometry args={[0.14, 0]} />
-              <meshStandardMaterial color={i % 2 === 0 ? "#f472b6" : "#facc15"} transparent roughness={0.75} />
-            </mesh>
-          </group>
-        ))}
+            </group>
+          );
+        })}
 
         <group ref={birdsRef}>
           {Array.from({ length: 8 }).map((_, i) => (
             <group key={i} position={[0, 11, -18 - i * 16]}>
-              <mesh position={[-0.22, 0, 0]} rotation={[0, 0, 0.25]}>
+              <mesh
+                position={[-0.22, 0, 0]}
+                rotation={[0, 0, 0.25]}
+                userData={{ isOpaqueSolid: true }}
+              >
                 <boxGeometry args={[0.45, 0.04, 0.16]} />
-                <meshStandardMaterial color="#1e293b" transparent />
+                <meshStandardMaterial color="#1e293b" />
               </mesh>
-              <mesh position={[0.22, 0, 0]} rotation={[0, 0, -0.25]}>
+              <mesh
+                position={[0.22, 0, 0]}
+                rotation={[0, 0, -0.25]}
+                userData={{ isOpaqueSolid: true }}
+              >
                 <boxGeometry args={[0.45, 0.04, 0.16]} />
-                <meshStandardMaterial color="#1e293b" transparent />
+                <meshStandardMaterial color="#1e293b" />
               </mesh>
             </group>
           ))}
@@ -1085,7 +1357,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
           {natureSpots.map((bf, i) => (
             <mesh key={i} position={[bf.x, bf.y, bf.z]} renderOrder={3}>
               <octahedronGeometry args={[0.13, 0]} />
-              <meshBasicMaterial color={bf.color} transparent />
+              <meshBasicMaterial color={bf.color} transparent depthWrite={false} />
             </mesh>
           ))}
         </group>
