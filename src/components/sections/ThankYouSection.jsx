@@ -51,12 +51,12 @@ export function ThankYouSection({ isDayMode, onNavigate, onOpenResume }) {
 
         {/* CENTER: Wide Open Stage For Close-Up Smiling Full-Body Ashis */}
         <div className="flex flex-col items-center justify-center lg:col-span-4">
-          <div className="h-[165px] w-full sm:h-[240px] lg:h-[400px]" aria-hidden="true" />
+          <div className="h-[225px] w-full sm:h-[250px] lg:h-[400px]" aria-hidden="true" />
         </div>
 
         {/* RIGHT: Signature & Direct Connect Capsules */}
         <ResponsiveScrollArea
-          className={`pointer-events-auto max-h-[calc(100dvh-140px)] overflow-y-auto border-l-2 border-white/40 pl-4 py-2 pr-1 sm:pl-5 sm:py-4 lg:col-span-4 lg:max-h-[calc(100dvh-120px)] lg:pl-6 lg:pr-0 ${crispHalo}`}
+          className={`pointer-events-auto max-h-[195px] overflow-y-auto border-l-2 border-white/40 pl-4 py-1.5 pr-1 sm:max-h-[240px] sm:pl-5 sm:py-4 lg:col-span-4 lg:max-h-[calc(100dvh-120px)] lg:pl-6 lg:pr-0 ${crispHalo}`}
         >
           <div className="inline-flex items-center gap-2 font-mono text-[10px] font-bold tracking-widest uppercase text-emerald-300 sm:text-xs">
             <Heart size={13} className="fill-emerald-300" /> Let&apos;s Connect

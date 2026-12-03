@@ -71,13 +71,24 @@ function CameraRig({ scrollProgressRef, pointerRef, reducedMotion }) {
     lookCurve.getPointAt(smoothProgressRef.current, lookPos);
 
     const aspect = state.size.width / Math.max(state.size.height, 1);
-    const extraZ = aspect < 0.75 ? 4.4 : aspect < 1.15 ? 2.2 : 0;
+    const isPortraitMobile = aspect < 0.75;
+    const sp = smoothProgressRef.current;
+    const heroWeight = isPortraitMobile ? Math.max(0, 1 - sp / 0.12) : 0;
+    const finaleWeight = isPortraitMobile ? Math.max(0, (sp - 0.88) / 0.12) : 0;
+
+    const extraZ = isPortraitMobile
+      ? 4.6 + heroWeight * 1.0 + finaleWeight * 0.7
+      : aspect < 1.15
+        ? 2.2
+        : 0;
+    const mobileLiftY = isPortraitMobile ? 0.35 : extraZ * 0.12;
+    const lookRaiseY = heroWeight * 1.15 + finaleWeight * 0.75;
 
     const px = reducedMotion ? 0 : (pointerRef?.current?.x || 0) * 0.42;
     const py = reducedMotion ? 0 : (pointerRef?.current?.y || 0) * 0.2;
 
-    state.camera.position.set(camPos.x + px, camPos.y + py + extraZ * 0.12, camPos.z + extraZ);
-    state.camera.lookAt(lookPos.x + px * 0.3, lookPos.y + py * 0.2, lookPos.z);
+    state.camera.position.set(camPos.x + px, camPos.y + py + mobileLiftY, camPos.z + extraZ);
+    state.camera.lookAt(lookPos.x + px * 0.3, lookPos.y + py * 0.2 + lookRaiseY, lookPos.z);
   });
 
   return null;
