@@ -4,6 +4,8 @@ import { Download, Menu, Play, Square, X } from "lucide-react";
 import { NAV_SECTIONS, PROFILE } from "../../constants/portfolioData";
 import { DayNightToggle } from "./DayNightToggle";
 
+const NAVBAR_SECTIONS = NAV_SECTIONS.filter((sec) => sec.id !== "thankyou");
+
 export function Navbar({
   isDayMode,
   onToggleTheme,
@@ -14,6 +16,8 @@ export function Navbar({
   onStopTour,
   onNavigate,
   onOpenResume,
+  onEnterDrivingWorld,
+  onPreloadDrivingWorld,
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -57,13 +61,15 @@ export function Navbar({
               : "bg-slate-950/45 text-slate-200 shadow-lg shadow-black/30"
           }`}
         >
-          {NAV_SECTIONS.map((sec) => {
-            const active = activeSectionId === sec.id;
+          {NAVBAR_SECTIONS.map((sec) => {
+            const active =
+              activeSectionId === sec.id ||
+              (sec.id === "contact" && activeSectionId === "thankyou");
             return (
               <button
                 key={sec.id}
                 onClick={() => handleLink(sec.id)}
-                className={`relative cursor-pointer whitespace-nowrap rounded-full px-2.5 py-1.5 text-xs font-semibold transition-colors xl:px-3.5 ${
+                className={`relative cursor-pointer whitespace-nowrap rounded-full px-2 py-1.5 text-[11px] font-semibold transition-colors xl:px-3 xl:text-xs ${
                   active
                     ? isDayMode
                       ? "text-white"
@@ -91,18 +97,29 @@ export function Navbar({
         </nav>
 
         {/* Right: Floating Controls */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <button
+            onClick={onEnterDrivingWorld}
+            onMouseEnter={onPreloadDrivingWorld}
+            onFocus={onPreloadDrivingWorld}
+            onTouchStart={onPreloadDrivingWorld}
+            title="Launch Separate Open-World 3D Driving Experience (/3d-world)"
+            className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-indigo-500 via-sky-500 to-emerald-500 px-3 py-2 text-[11px] font-extrabold tracking-wide text-white shadow-lg shadow-sky-500/30 ring-1 ring-white/30 transition hover:scale-[1.03] hover:brightness-110"
+          >
+            <span>ENTER MY 3D WORLD 🚗</span>
+          </button>
+
           <button
             onClick={tourActive ? onStopTour : onStartTour}
             title={tourActive ? "Stop Guided 3D Tour" : "Play Full Guided 3D Tour (Start to Finish)"}
-            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-2 text-xs font-bold text-white shadow-lg transition hover:brightness-110 ${
+            className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-2 text-xs font-bold text-white shadow-lg transition hover:brightness-110 sm:px-3 ${
               tourActive
                 ? "bg-gradient-to-r from-amber-500 to-rose-600 shadow-amber-500/25"
                 : "bg-gradient-to-r from-cyan-500 to-blue-600 shadow-cyan-500/25"
             }`}
           >
             {tourActive ? <Square size={12} /> : <Play size={12} />}
-            <span className="hidden sm:inline">{tourActive ? "Stop Tour" : "Play Tour"}</span>
+            <span className="hidden xl:inline">{tourActive ? "Stop Tour" : "Play Tour"}</span>
           </button>
 
           <DayNightToggle isDayMode={isDayMode} onToggle={onToggleTheme} />
@@ -149,8 +166,10 @@ export function Navbar({
               : "bg-slate-950/85 text-slate-50 shadow-2xl"
           }`}
         >
-          {NAV_SECTIONS.map((sec) => {
-            const active = activeSectionId === sec.id;
+          {NAVBAR_SECTIONS.map((sec) => {
+            const active =
+              activeSectionId === sec.id ||
+              (sec.id === "contact" && activeSectionId === "thankyou");
             return (
               <button
                 key={sec.id}
@@ -167,6 +186,15 @@ export function Navbar({
               </button>
             );
           })}
+          <button
+            onClick={() => {
+              setMobileOpen(false);
+              onEnterDrivingWorld?.();
+            }}
+            className="mt-1 flex cursor-pointer items-center justify-center gap-2 rounded-full bg-gradient-to-r from-indigo-500 via-sky-500 to-emerald-500 py-2.5 text-sm font-extrabold text-white shadow-md"
+          >
+            ENTER MY 3D WORLD 🚗
+          </button>
           <button
             onClick={() => {
               setMobileOpen(false);

@@ -379,7 +379,9 @@ function createProjectMonitorTexture(project, idx) {
   const primaryScreenshot = project.images?.[0];
   if (typeof Image !== "undefined" && primaryScreenshot) {
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    if (/^https?:\/\//i.test(primaryScreenshot)) {
+      img.crossOrigin = "anonymous";
+    }
     img.onload = () => {
       try {
         paintScreen(img);
@@ -815,25 +817,31 @@ export function ProjectsExhibition3D({
               />
             </mesh>
 
-            {/* Glowing Hover/Active Accent Frame */}
-            <mesh userData={{ projectIdx: idx }} position={[0, 0, -0.02]}>
-              <boxGeometry args={[2.58, 1.68, 0.04]} />
+            {/* Glowing Hover/Active Accent Frame (visible from both Front & Back) */}
+            <mesh userData={{ projectIdx: idx }} position={[0, 0, 0]}>
+              <boxGeometry args={[2.58, 1.68, 0.05]} />
               <meshBasicMaterial
                 color={project.color}
                 transparent
-                opacity={isHovered ? 1 : isActive ? 0.92 : 0.42}
+                opacity={isHovered ? 1 : isActive ? 0.92 : 0.48}
               />
             </mesh>
 
-            {/* Crisp High-DPI Project Screen */}
+            {/* Front High-DPI Project Screen */}
             <mesh userData={{ projectIdx: idx }} position={[0, 0, 0.065]}>
               <planeGeometry args={[2.34, 1.46]} />
               <meshBasicMaterial map={screenTextures[idx]} />
             </mesh>
 
+            {/* Back High-DPI Project Screen (360° visibility from behind) */}
+            <mesh userData={{ projectIdx: idx }} position={[0, 0, -0.065]} rotation={[0, Math.PI, 0]}>
+              <planeGeometry args={[2.34, 1.46]} />
+              <meshBasicMaterial map={screenTextures[idx]} />
+            </mesh>
+
             {/* Under-Deck Emitter Bar */}
-            <mesh userData={{ projectIdx: idx }} position={[0, -0.9, 0.04]}>
-              <boxGeometry args={[1.95, 0.06, 0.18]} />
+            <mesh userData={{ projectIdx: idx }} position={[0, -0.9, 0]}>
+              <boxGeometry args={[1.95, 0.06, 0.2]} />
               <meshBasicMaterial
                 color={project.color}
                 transparent

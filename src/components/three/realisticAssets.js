@@ -5,6 +5,32 @@ const seeded = (seed) => {
   return x - Math.floor(x);
 };
 
+const smoothstepLocal = (edge0, edge1, x) => {
+  const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * Shared terrain heightfield so hills frame roads/pedestals smoothly, sink cleanly for the alpine lake,
+ * and ground every tree, person, bench, and park bush accurately.
+ */
+export function sampleDayTerrainY(worldX, worldZ) {
+  const roadDist = Math.max(0, Math.abs(worldX) - 8.4);
+  const valleyRamp = Math.min(roadDist / 6.5, 1);
+  const hills =
+    (Math.sin(worldX * 0.075) * 1.35 +
+      Math.cos((worldZ + 110) * 0.05) * 1.15 +
+      Math.pow(roadDist / 24, 1.32) * 3.2) *
+    valleyRamp;
+
+  const lakeDx = worldX + 15;
+  const lakeDz = worldZ + 52;
+  const lakeDist = Math.hypot(lakeDx, lakeDz);
+  const lakeCarve = lakeDist < 14 ? smoothstepLocal(14, 7.5, lakeDist) * 0.65 : 0;
+
+  return hills - 0.14 - lakeCarve;
+}
+
 /**
  * Soft optical star bokeh sprite.
  */

@@ -10,6 +10,20 @@ import nightSpiralGalaxy from "../assets/scenes/night_spiral_galaxy.jpg";
 import holoGalleryCards from "../assets/scenes/holo_gallery_cards.jpg";
 import projectsShowcaseGrid from "../assets/scenes/projects_showcase_grid.jpg";
 
+import faceDetectionImg from "../assets/projects/face_detection.jpg";
+import objectDetection1Img from "../assets/projects/object_detection_1.jpg";
+import objectDetection2Img from "../assets/projects/object_detection_2.jpg";
+import examhub1Img from "../assets/projects/examhub_1.png";
+import examhub2Img from "../assets/projects/examhub_2.png";
+import examhub3Img from "../assets/projects/examhub_3.png";
+import examhub4Img from "../assets/projects/examhub_4.png";
+import gamingSite1Img from "../assets/projects/gaming_site_1.png";
+import gamingSite2Img from "../assets/projects/gaming_site_2.png";
+import bharatfix1Img from "../assets/projects/bharatfix_1.png";
+import bharatfix2Img from "../assets/projects/bharatfix_2.png";
+import bharatfix3Img from "../assets/projects/bharatfix_3.png";
+import bharatfix4Img from "../assets/projects/bharatfix_4.png";
+
 export const SCENE_ART = {
   daySunriseMountains,
   dayMeadowBirds,
@@ -129,9 +143,7 @@ export const PROJECTS = [
     description:
       "Developed a Face Detection Model using Python, OpenCV, and Machine Learning techniques. Collected and processed image datasets to train and test the model for accurate face detection. Utilized a webcam for real-time face recognition and detection under different lighting conditions, improving the model's performance and visualization. The system can identify and track faces efficiently, making it suitable for attendance, security, and monitoring applications.",
     artwork: nightOrbitalPlatform,
-    images: [
-      "https://assets.unlayer.com/projects/0/1781098169310-0f977463-4d12-4590-9c84-54411dc59f63.jpeg",
-    ],
+    images: [faceDetectionImg],
     liveDemo: null,
     githubFrontend: null,
     githubBackend: null,
@@ -147,10 +159,7 @@ export const PROJECTS = [
     description:
       "Created an object detection model using collected datasets. Collected approximately 200 images per object across five different object types. Used a webcam for better visualization and proper lighting conditions.",
     artwork: nightNebulaPlanet,
-    images: [
-      "https://assets.unlayer.com/projects/0/1781098353034-4526e49d-87fc-40fa-9432-82ada3d48471.jpeg",
-      "https://upload.wikimedia.org/wikipedia/commons/3/38/Detected-with-YOLO--Schreibtisch-mit-Objekten.jpg",
-    ],
+    images: [objectDetection1Img, objectDetection2Img],
     liveDemo: null,
     githubFrontend: null,
     githubBackend: null,
@@ -173,12 +182,7 @@ export const PROJECTS = [
       "Exam creation with customizable security settings",
     ],
     artwork: projectsShowcaseGrid,
-    images: [
-      "https://assets.unlayer.com/projects/0/1783622250379-Screenshot%202026-07-03%20204027.png",
-      "https://assets.unlayer.com/projects/0/1783622866065-graph.png",
-      "https://assets.unlayer.com/projects/0/1783622213998-profile.png",
-      "https://assets.unlayer.com/projects/0/1783622679337-Screenshot%202026-07-10%20001333.png",
-    ],
+    images: [examhub1Img, examhub2Img, examhub3Img, examhub4Img],
     liveDemo: "https://online-exam-platform-frontend-zerv.vercel.app/login",
     backendApi: "https://online-exam-platform-server.vercel.app/",
     githubFrontend: "https://github.com/Akmohanty2004/Online_Exam_Platform_Frontend",
@@ -193,8 +197,8 @@ export const PROJECTS = [
     color: "#a855f7",
     description:
       "Designed and developed a responsive gaming website to showcase projects, skills, and achievements. Built a clean, responsive interface using React and Tailwind, added smooth navigation between sections, and organized content for easy readability.",
-    artwork: holoGalleryCards,
-    images: [],
+    artwork: gamingSite1Img,
+    images: [gamingSite1Img, gamingSite2Img],
     liveDemo: null,
     githubFrontend: null,
     githubBackend: null,
@@ -215,12 +219,7 @@ export const PROJECTS = [
       "Wallet management, points redemption, AI chatbot & admin analytics",
     ],
     artwork: nightSpiralGalaxy,
-    images: [
-      "https://assets.unlayer.com/projects/0/1781036074405-Screenshot%202026-05-15%20010813.png",
-      "https://assets.unlayer.com/projects/0/1781036272130-Screenshot%202026-05-15%20011439.png",
-      "https://assets.unlayer.com/projects/0/1781036312765-Screenshot%202026-05-15%20011208.png",
-      "https://assets.unlayer.com/projects/0/1781036385079-Screenshot%202026-05-15%20011254.png",
-    ],
+    images: [bharatfix1Img, bharatfix2Img, bharatfix3Img, bharatfix4Img],
     liveDemo: null,
     githubFrontend: null,
     githubBackend: null,

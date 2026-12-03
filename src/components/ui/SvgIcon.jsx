@@ -1,4 +1,5 @@
 export function SvgIcon({ svg, size = 34 }) {
+  if (!svg) return null;
   return (
     <div
       style={{
@@ -10,7 +11,7 @@ export function SvgIcon({ svg, size = 34 }) {
         justifyContent: "center",
       }}
       dangerouslySetInnerHTML={{
-        __html: svg.replace("<svg ", `<svg width="${size}" height="${size}" `),
+        __html: String(svg).replace("<svg ", `<svg width="${size}" height="${size}" `),
       }}
     />
   );

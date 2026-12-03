@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+
+const loadDrivingWorld = () => import("./pages/DrivingWorldPage");
+const DrivingWorldPage = lazy(loadDrivingWorld);
 import { ChevronDown, ChevronUp, Sparkles, Square } from "lucide-react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -69,7 +72,7 @@ function evaluateTourFrame(sec) {
   return { frac: 1, label: TOUR_STOPS[TOUR_STOPS.length - 1].label, stopIdx: 8, holdTime: 0 };
 }
 
-export default function App() {
+function PortfolioHome({ onEnterDrivingWorld, onPreloadDrivingWorld }) {
   const [isDayMode, setIsDayMode] = useState(false);
   const [activeSectionId, setActiveSectionId] = useState("home");
   const [scrollProgress, setScrollProgress] = useState(0);
@@ -357,6 +360,7 @@ export default function App() {
       el: (
         <ProjectsSection
           isDayMode={isDayMode}
+          isActive={activeSectionId === "projects"}
           activeProjectIdx={activeProjectIdx}
           hoveredProjectIdx={hoveredProjectIdx}
           modalOpen={projectModalOpen}
@@ -438,6 +442,8 @@ export default function App() {
         onStopTour={stopTour}
         onNavigate={navigateToSection}
         onOpenResume={() => setResumeOpen(true)}
+        onEnterDrivingWorld={onEnterDrivingWorld}
+        onPreloadDrivingWorld={onPreloadDrivingWorld}
       />
 
       {/* 9 Full-Screen Scroll Anchors Driving Continuous 3D Motion (900vh) */}
@@ -535,5 +541,72 @@ export default function App() {
         isDayMode={isDayMode}
       />
     </div>
+  );
+}
+
+function isDrivingWorldUrl() {
+  if (typeof window === "undefined") return false;
+  return (
+    window.location.pathname.startsWith("/3d-world") ||
+    window.location.hash === "#/3d-world"
+  );
+}
+
+export default function App() {
+  const [inDrivingWorld, setInDrivingWorld] = useState(isDrivingWorldUrl);
+
+  useEffect(() => {
+    const syncRoute = () => setInDrivingWorld(isDrivingWorldUrl());
+    window.addEventListener("popstate", syncRoute);
+    window.addEventListener("hashchange", syncRoute);
+    return () => {
+      window.removeEventListener("popstate", syncRoute);
+      window.removeEventListener("hashchange", syncRoute);
+    };
+  }, []);
+
+  const enterDrivingWorld = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.history.pushState({}, "", "/3d-world");
+      window.scrollTo(0, 0);
+    }
+    setInDrivingWorld(true);
+  }, []);
+
+  const backToPortfolio = useCallback(() => {
+    if (typeof window !== "undefined") {
+      window.history.pushState({}, "", "/");
+      window.scrollTo(0, 0);
+    }
+    setInDrivingWorld(false);
+  }, []);
+
+  useEffect(() => {
+    // Background idle prefetch after initial portfolio renders so clicking ENTER MY 3D WORLD is instant
+    const timer = setTimeout(() => {
+      loadDrivingWorld().catch(() => {});
+    }, 1800);
+    return () => clearTimeout(timer);
+  }, []);
+
+  if (inDrivingWorld) {
+    return (
+      <Suspense
+        fallback={
+          <div className="flex h-screen w-screen items-center justify-center bg-slate-950 font-mono text-sm text-sky-300">
+            Initializing 3D Driving World...
+          </div>
+        }
+      >
+        <DrivingWorldPage onBackToPortfolio={backToPortfolio} />
+      </Suspense>
+    );
+  }
+
+  return (
+    <PortfolioHome
+      onEnterDrivingWorld={enterDrivingWorld}
+      onPreloadDrivingWorld={loadDrivingWorld}
+    />
   );
 }

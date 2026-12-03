@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SCENE_ART } from "../../constants/portfolioData";
+import { DayWorldLife3D } from "./DayWorldLife3D";
 import {
   createFoliageCanopyTexture,
   createGrassGroundTexture,
@@ -12,6 +13,7 @@ import {
   createRealisticEarthTexture,
   createRealisticRingTexture,
   createRealisticSaturnTexture,
+  sampleDayTerrainY,
 } from "./realisticAssets";
 
 const seeded = (seed) => {
@@ -23,28 +25,6 @@ const smoothstep = (edge0, edge1, x) => {
   const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 };
-
-/**
- * Shared terrain heightfield so hillsides frame roads/pedestals smoothly and sink around the lake.
- * Terrain plane sits at world Z center -110, so local vz = worldZ + 110.
- */
-function sampleDayTerrainY(worldX, worldZ) {
-  const roadDist = Math.max(0, Math.abs(worldX) - 8.4);
-  const valleyRamp = Math.min(roadDist / 6.5, 1);
-  const hills =
-    (Math.sin(worldX * 0.075) * 1.35 +
-      Math.cos((worldZ + 110) * 0.05) * 1.15 +
-      Math.pow(roadDist / 24, 1.32) * 3.2) *
-    valleyRamp;
-
-  // Gently carve basin around alpine lake centered at (-15, -52)
-  const lakeDx = worldX + 15;
-  const lakeDz = worldZ + 52;
-  const lakeDist = Math.hypot(lakeDx, lakeDz);
-  const lakeCarve = lakeDist < 14 ? smoothstep(14, 7.5, lakeDist) * 0.65 : 0;
-
-  return hills - 0.14 - lakeCarve;
-}
 
 function lerpThreeStage(targetCol, colA, colMid, colB, t) {
   if (t <= 0.5) {
@@ -1361,6 +1341,8 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
             </mesh>
           ))}
         </group>
+
+        <DayWorldLife3D />
       </group>
     </>
   );
