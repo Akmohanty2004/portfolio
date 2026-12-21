@@ -9,12 +9,14 @@ import {
   getRoadCurve,
   sampleOpenWorldTerrainY,
 } from "../../../constants/drivingWorldData";
-import { createGrassGroundTexture, createRealisticCloudTexture } from "../realisticAssets";
 import {
   createAsphaltTextures,
-  createConcreteStuccoTexture,
-  createPlazaPaverTexture,
+  createGrassPbrMaps,
+  createPlazaPaverPbrMaps,
+  createStuccoPbrMaps,
+  createWaterNormalMap,
 } from "./drivingTextures";
+import { applySeasonalShader } from "./seasonalMaterial";
 
 const SKY_VERT = `
   varying vec3 vWorldPos;
@@ -25,37 +27,92 @@ const SKY_VERT = `
   }
 `;
 
+// Volumetric procedural Rayleigh/Mie sky dome + animated drifting FBM cloud decks
 const SKY_FRAG = `
   varying vec3 vWorldPos;
   uniform vec3 uZenith;
   uniform vec3 uHorizon;
   uniform vec3 uSunDir;
   uniform vec3 uSunGlow;
-  uniform float uDusk;
+  uniform vec3 uCloudLight;
+  uniform vec3 uCloudShade;
+  uniform float uOvercast;
+  uniform float uTime;
+
+  float hash21(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+
+  float vNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+  }
+
+  float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+      v += a * vNoise(p);
+      p = rot * p * 2.04 + vec2(1.7, 9.2);
+      a *= 0.5;
+    }
+    return v;
+  }
 
   void main() {
     vec3 dir = normalize(vWorldPos);
     float h = clamp(dir.y, 0.0, 1.0);
-    vec3 col = mix(uHorizon, uZenith, pow(h, 0.55));
+    vec3 sunD = normalize(uSunDir);
 
-    float sunAmt = max(dot(dir, normalize(uSunDir)), 0.0);
-    col += uSunGlow * pow(sunAmt, 7.0) * 0.42;
-    col += vec3(1.0, 0.96, 0.85) * smoothstep(0.9965, 0.9994, sunAmt) * (1.25 - uDusk * 0.65);
+    // Atmospheric sky scattering gradient
+    vec3 skyCol = mix(uHorizon, uZenith, pow(h, 0.52));
 
-    gl_FragColor = vec4(col, 1.0);
+    // Warm horizon Mie glow & crisp solar corona
+    float sunAmt = max(dot(dir, sunD), 0.0);
+    float horizonGlow = pow(1.0 - h, 4.0) * 0.25;
+    skyCol += uSunGlow * (pow(sunAmt, 6.0) * (0.42 - uOvercast * 0.28) + horizonGlow * 0.4);
+    skyCol += vec3(1.0, 0.97, 0.88) * smoothstep(0.9968, 0.9994, sunAmt) * (1.35 - uOvercast * 1.05);
+
+    // Projected volumetric cloud dome (dense overcast blanket during rain/winter, wispy cumulus otherwise)
+    if (dir.y > 0.015) {
+      vec2 cuv = dir.xz / (dir.y + 0.19) * 1.45;
+      vec2 driftA = vec2(uTime * 0.014, uTime * 0.004);
+      vec2 driftB = vec2(uTime * 0.008, -uTime * 0.003);
+
+      float cBase = fbm(cuv * 1.15 + driftA);
+      float cDetail = fbm(cuv * 2.65 + driftB);
+      float cloudField = cBase * 0.68 + cDetail * 0.32;
+
+      float coverage = mix(0.49, 0.24, uOvercast);
+      float cloudAlpha = smoothstep(coverage, coverage + mix(0.32, 0.44, uOvercast), cloudField);
+      cloudAlpha *= smoothstep(0.015, 0.16, dir.y); // Soft horizon dissolve
+
+      // Self-shadowing offset toward sun direction for sunlit puff tops & shaded undersides
+      vec2 sunStep = sunD.xz * 0.22;
+      float cLitSample = fbm((cuv + sunStep) * 1.15 + driftA);
+      float lightFactor = clamp(0.55 + (cloudField - cLitSample) * 1.9 + pow(sunAmt, 3.0) * 0.35, 0.0, 1.0);
+      vec3 cloudCol = mix(uCloudShade, uCloudLight, lightFactor);
+
+      // Subtle silver-lining glow around sun through cloud edges
+      cloudCol += uSunGlow * pow(sunAmt, 5.0) * (1.0 - cloudAlpha * 0.5) * (0.28 - uOvercast * 0.14);
+
+      skyCol = mix(skyCol, cloudCol, cloudAlpha * mix(0.86, 0.96, uOvercast));
+    }
+
+    // Subtle lower horizon bounce blend to eliminate hard line behind valleys
+    float belowMask = smoothstep(0.02, -0.06, dir.y);
+    skyCol = mix(skyCol, uHorizon * 0.92, belowMask);
+
+    gl_FragColor = vec4(skyCol, 1.0);
   }
 `;
-
-const CLOUD_LAYERS = [
-  [-120, 72, -160, 78],
-  [90, 82, -190, 92],
-  [210, 68, -40, 84],
-  [165, 86, 155, 88],
-  [-45, 76, 215, 96],
-  [-195, 80, 110, 82],
-  [-210, 66, -70, 74],
-  [15, 90, -10, 105],
-];
 
 function buildRoadGeometry(curve, segments, width, yOffset, uRepeat) {
   const halfW = width / 2;
@@ -71,7 +128,6 @@ function buildRoadGeometry(curve, segments, width, yOffset, uRepeat) {
     const sideX = -tan.z;
     const sideZ = tan.x;
 
-    // Slight civil-engineering road crown (+0.025m in center vs edges for drainage & light catch)
     positions.push(pt.x + sideX * halfW, yOffset, pt.z + sideZ * halfW);
     positions.push(pt.x - sideX * halfW, yOffset, pt.z - sideZ * halfW);
     normals.push(0, 1, 0, 0, 1, 0);
@@ -94,10 +150,6 @@ function buildRoadGeometry(curve, segments, width, yOffset, uRepeat) {
   return geo;
 }
 
-/**
- * Generates sloped rolled concrete/gravel shoulder embankments along both highway edges
- * so the asphalt parkway sits naturally embedded in the ground with zero floating edges.
- */
 function buildSlopedShoulderGeometry(
   curve,
   segments,
@@ -148,53 +200,65 @@ function buildSlopedShoulderGeometry(
 
 const SEASON_PALETTES = {
   spring: {
-    zenith: new THREE.Color("#1d6ed8"),
-    horizon: new THREE.Color("#bae6fd"),
-    sunGlow: new THREE.Color("#fef08a"),
-    fog: new THREE.Color("#cceaff"),
-    cloud: new THREE.Color("#ffffff"),
+    zenith: new THREE.Color("#226bc4"),
+    horizon: new THREE.Color("#c5e4f8"),
+    sunGlow: new THREE.Color("#fff1bd"),
+    cloudLight: new THREE.Color("#ffffff"),
+    cloudShade: new THREE.Color("#b4c9de"),
+    fog: new THREE.Color("#cbe3f4"),
+    lake: new THREE.Color("#0c5f8a"),
   },
   summer: {
-    zenith: new THREE.Color("#26529c"),
-    horizon: new THREE.Color("#fdba74"),
-    sunGlow: new THREE.Color("#fde68a"),
-    fog: new THREE.Color("#fed7aa"),
-    cloud: new THREE.Color("#fff7ed"),
+    zenith: new THREE.Color("#2c5899"),
+    horizon: new THREE.Color("#f5c799"),
+    sunGlow: new THREE.Color("#ffe0a1"),
+    cloudLight: new THREE.Color("#fff5e6"),
+    cloudShade: new THREE.Color("#d0b69d"),
+    fog: new THREE.Color("#ebd2b8"),
+    lake: new THREE.Color("#0b677e"),
   },
   rain: {
-    zenith: new THREE.Color("#3b4d6b"),
-    horizon: new THREE.Color("#94a3b8"),
+    zenith: new THREE.Color("#334459"),
+    horizon: new THREE.Color("#7f8fa2"),
     sunGlow: new THREE.Color("#cbd5e1"),
-    fog: new THREE.Color("#7c8ea8"),
-    cloud: new THREE.Color("#94a3b8"),
+    cloudLight: new THREE.Color("#9aa8b8"),
+    cloudShade: new THREE.Color("#3d4c5e"),
+    fog: new THREE.Color("#768699"),
+    lake: new THREE.Color("#2c4657"),
   },
   winter: {
-    zenith: new THREE.Color("#294670"),
-    horizon: new THREE.Color("#e2e8f0"),
-    sunGlow: new THREE.Color("#fef3c7"),
-    fog: new THREE.Color("#dbeafe"),
-    cloud: new THREE.Color("#f1f5f9"),
+    zenith: new THREE.Color("#3c5a7e"),
+    horizon: new THREE.Color("#dae4ef"),
+    sunGlow: new THREE.Color("#f4f6fa"),
+    cloudLight: new THREE.Color("#f5f8fc"),
+    cloudShade: new THREE.Color("#9db0c6"),
+    fog: new THREE.Color("#d5e0ec"),
+    lake: new THREE.Color("#5c7d96"),
   },
 };
 
 /**
- * Open-World Environment Terrain, Wet-Reflective Roadway, Alpine Lake & Dynamic Season Sky.
+ * Open-World Environment Terrain, Wet-Reflective Puddle Roadway, Normal-Mapped Lake,
+ * Winter Shore Ice, Distant Peaks & Volumetric Animated Cloud Sky Dome.
  */
 export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
   const fogRef = useRef(null);
-  const cloudsRef = useRef([]);
-  const cloudMatsRef = useRef([]);
   const lakeRef = useRef(null);
+  const iceRimMatRef = useRef(null);
   const skyMatRef = useRef(null);
   const asphaltMatRef = useRef(null);
+  const waterNormalRef = useRef(null);
 
   const skyUniforms = useMemo(
     () => ({
       uZenith: { value: SEASON_PALETTES.spring.zenith.clone() },
       uHorizon: { value: SEASON_PALETTES.spring.horizon.clone() },
-      uSunDir: { value: new THREE.Vector3(0.55, 0.52, -0.72).normalize() },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.52, -0.76).normalize() },
       uSunGlow: { value: SEASON_PALETTES.spring.sunGlow.clone() },
-      uDusk: { value: 0 },
+      uCloudLight: { value: SEASON_PALETTES.spring.cloudLight.clone() },
+      uCloudShade: { value: SEASON_PALETTES.spring.cloudShade.clone() },
+      uOvercast: { value: 0 },
+      uTime: { value: 0 },
     }),
     []
   );
@@ -206,18 +270,85 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
     asphalt.bumpMap.repeat.set(1, repeatLen);
     asphalt.roughnessMap.repeat.set(1, repeatLen);
 
-    const grass = createGrassGroundTexture();
-    grass.repeat.set(78, 78);
-    grass.anisotropy = 8;
+    const grass = createGrassPbrMaps(76);
+    const paver = createPlazaPaverPbrMaps(6);
+    const concrete = createStuccoPbrMaps("#9aa1a9", 1);
+    const waterNormal = createWaterNormalMap(8);
 
-    const paver = createPlazaPaverTexture();
-    paver.anisotropy = 8;
-    const concrete = createConcreteStuccoTexture("#9ca3af", 1);
-    concrete.anisotropy = 8;
-    const cloud = createRealisticCloudTexture();
-
-    return { asphalt, grass, paver, concrete, cloud };
+    return { asphalt, grass, paver, concrete, waterNormal };
   }, []);
+
+  const materials = useMemo(() => {
+    const terrainMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.grass.map,
+        bumpMap: textures.grass.bumpMap,
+        bumpScale: 0.16,
+        vertexColors: true,
+        roughness: 0.9,
+        metalness: 0.02,
+      }),
+      { kind: "terrain", snowStrength: 1.0, wetStrength: 0.65 }
+    );
+
+    const asphaltMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.asphalt.map,
+        bumpMap: textures.asphalt.bumpMap,
+        bumpScale: 0.016,
+        roughnessMap: textures.asphalt.roughnessMap,
+        roughness: 0.78,
+        metalness: 0.08,
+        envMapIntensity: 1.55,
+      }),
+      { kind: "road", snowStrength: 0.96, wetStrength: 0.88 }
+    );
+
+    const shoulderMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        color: "#6b727a",
+        bumpMap: textures.concrete.bumpMap,
+        bumpScale: 0.04,
+        roughness: 0.94,
+        metalness: 0.02,
+      }),
+      { kind: "architecture", snowStrength: 1.0, wetStrength: 0.65 }
+    );
+
+    const curbMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.concrete.map,
+        bumpMap: textures.concrete.bumpMap,
+        bumpScale: 0.03,
+        roughness: 0.84,
+        metalness: 0.04,
+      }),
+      { kind: "architecture", snowStrength: 0.95, wetStrength: 0.6 }
+    );
+
+    const paverMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.paver.map,
+        bumpMap: textures.paver.bumpMap,
+        bumpScale: 0.035,
+        roughness: 0.76,
+        metalness: 0.05,
+      }),
+      { kind: "architecture", snowStrength: 0.85, wetStrength: 0.72 }
+    );
+
+    const shoreMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        color: "#7f796d",
+        bumpMap: textures.concrete.bumpMap,
+        bumpScale: 0.06,
+        roughness: 0.95,
+      }),
+      { kind: "architecture", snowStrength: 0.95, wetStrength: 0.7 }
+    );
+
+    return { terrainMat, asphaltMat, shoulderMat, curbMat, paverMat, shoreMat };
+  }, [textures]);
 
   const geometries = useMemo(() => {
     const curve = getRoadCurve();
@@ -226,48 +357,75 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
     const repeatLen = ROAD_LENGTH_METERS / 10;
     const curbRepeat = ROAD_LENGTH_METERS / 4;
     const asphaltGeo = buildRoadGeometry(curve, segs, ROAD_WIDTH, 0.048, repeatLen);
-    const curbGeo = buildSlopedShoulderGeometry(curve, segs, halfW - 0.05, halfW + 0.42, 0.055, 0.04, curbRepeat);
-    const shoulderGeo = buildSlopedShoulderGeometry(curve, segs, halfW + 0.4, halfW + 2.35, 0.038, -0.18, curbRepeat);
+    const curbGeo = buildSlopedShoulderGeometry(
+      curve,
+      segs,
+      halfW - 0.05,
+      halfW + 0.44,
+      0.055,
+      0.04,
+      curbRepeat
+    );
+    const shoulderGeo = buildSlopedShoulderGeometry(
+      curve,
+      segs,
+      halfW + 0.42,
+      halfW + 2.6,
+      0.038,
+      -0.2,
+      curbRepeat
+    );
 
-    const size = 620;
-    const res = graphicsQuality === "low" ? 72 : 108;
+    const size = 680;
+    const res = graphicsQuality === "low" ? 80 : 120;
     const terrainGeo = new THREE.PlaneGeometry(size, size, res, res);
     terrainGeo.rotateX(-Math.PI / 2);
 
     const posAttr = terrainGeo.attributes.position;
     const colors = new Float32Array(posAttr.count * 3);
-    const colGrass = new THREE.Color("#3a6e34");
-    const colMeadow = new THREE.Color("#5c8f43");
-    const colMoss = new THREE.Color("#2b5629");
-    const colGravel = new THREE.Color("#69707a");
-    const colRock = new THREE.Color("#4b5563");
-    const colSnow = new THREE.Color("#f1f5f9");
+    const colGrass = new THREE.Color("#426e37");
+    const colMeadow = new THREE.Color("#5f8a46");
+    const colMoss = new THREE.Color("#31532b");
+    const colGravel = new THREE.Color("#73787f");
+    const colRock = new THREE.Color("#545c66");
+    const colSnow = new THREE.Color("#e8eef5");
     const tmp = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
       const vx = posAttr.getX(i);
       const vz = posAttr.getZ(i);
-      const vy = sampleOpenWorldTerrainY(vx, vz);
+      let vy = sampleOpenWorldTerrainY(vx, vz);
+      const r = Math.hypot(vx, vz);
+
+      // Subtle craggy ridges on distant alpine peaks beyond 228m (capped smoothly for natural horizon)
+      if (r > 228) {
+        const ridge =
+          (Math.sin(vx * 0.04 + vz * 0.028) * 3.4 +
+            Math.cos(vx * 0.075 - vz * 0.062) * 2.1 +
+            Math.abs(Math.sin(Math.atan2(vz, vx) * 11)) * 4.0) *
+          THREE.MathUtils.smoothstep(r, 228, 290);
+        vy = Math.min(46, vy + ridge);
+      }
+
       posAttr.setY(i, vy);
 
       const { dist: rd } = distanceToRoad(vx, vz);
-      const r = Math.hypot(vx, vz);
-      const gravelBlend = Math.max(0, 1 - Math.max(0, rd - ROAD_WIDTH * 0.5) / 5.0);
+      const gravelBlend = Math.max(0, 1 - Math.max(0, rd - ROAD_WIDTH * 0.5) / 5.2);
 
       if (vy > 21) {
         const snowMix = THREE.MathUtils.clamp((vy - 21) / 14, 0, 1);
         tmp.lerpColors(colRock, colSnow, snowMix);
-      } else if (vy > 9 || r > 222) {
-        const rockMix = THREE.MathUtils.clamp((vy - 7.5) / 13.5, 0, 1);
+      } else if (vy > 8.5 || r > 222) {
+        const rockMix = THREE.MathUtils.clamp((vy - 7.0) / 13.5, 0, 1);
         tmp.lerpColors(colGrass, colRock, rockMix);
       } else {
-        const n1 = 0.5 + 0.5 * Math.sin(vx * 0.085 + Math.cos(vz * 0.06) * 2.1);
-        const n2 = 0.5 + 0.5 * Math.cos(vx * 0.03 - vz * 0.04);
+        const n1 = 0.5 + 0.5 * Math.sin(vx * 0.08 + Math.cos(vz * 0.055) * 2.2);
+        const n2 = 0.5 + 0.5 * Math.cos(vx * 0.032 - vz * 0.041);
         tmp.lerpColors(colGrass, colMeadow, n1 * 0.72);
-        tmp.lerp(colMoss, n2 * 0.32);
+        tmp.lerp(colMoss, n2 * 0.34);
       }
       if (gravelBlend > 0) {
-        tmp.lerp(colGravel, gravelBlend * 0.88);
+        tmp.lerp(colGravel, gravelBlend * 0.85);
       }
 
       colors[i * 3] = tmp.r;
@@ -282,20 +440,26 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
   }, [graphicsQuality]);
 
   useEffect(() => {
+    waterNormalRef.current = textures.waterNormal;
     return () => {
+      waterNormalRef.current = null;
       textures.asphalt.map.dispose();
       textures.asphalt.bumpMap.dispose();
       textures.asphalt.roughnessMap.dispose();
-      textures.grass.dispose();
-      textures.paver.dispose();
-      textures.concrete.dispose();
-      textures.cloud.dispose();
+      textures.grass.map.dispose();
+      textures.grass.bumpMap.dispose();
+      textures.paver.map.dispose();
+      textures.paver.bumpMap.dispose();
+      textures.concrete.map.dispose();
+      textures.concrete.bumpMap.dispose();
+      textures.waterNormal.dispose();
+      Object.values(materials).forEach((m) => m.dispose());
       geometries.asphaltGeo.dispose();
       geometries.curbGeo.dispose();
       geometries.shoulderGeo.dispose();
       geometries.terrainGeo.dispose();
     };
-  }, [textures, geometries]);
+  }, [textures, materials, geometries]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -309,37 +473,47 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
       u.uZenith.value.lerpColors(palA.zenith, palB.zenith, k);
       u.uHorizon.value.lerpColors(palA.horizon, palB.horizon, k);
       u.uSunGlow.value.lerpColors(palA.sunGlow, palB.sunGlow, k);
-      u.uDusk.value = s.rain * 0.65 + s.snow * 0.25;
-      const sunElev = THREE.MathUtils.lerp(0.55, 0.28, s.rain * 0.5 + s.snow * 0.4);
-      u.uSunDir.value.set(0.45, sunElev, -0.78).normalize();
+      u.uCloudLight.value.lerpColors(palA.cloudLight, palB.cloudLight, k);
+      u.uCloudShade.value.lerpColors(palA.cloudShade, palB.cloudShade, k);
+      u.uOvercast.value = THREE.MathUtils.clamp(s.rain * 0.96 + s.snow * 0.72, 0, 1);
+      u.uTime.value = state.clock.elapsedTime;
+      const sunElev = THREE.MathUtils.lerp(0.55, 0.24, Math.max(s.rain * 0.6, s.snow * 0.5));
+      u.uSunDir.value.set(0.42, sunElev, -0.78).normalize();
     }
 
     if (fogRef.current) {
       fogRef.current.color.lerpColors(palA.fog, palB.fog, k);
-      fogRef.current.near = THREE.MathUtils.lerp(115, 65, Math.max(s.rain, s.snow));
-      fogRef.current.far = THREE.MathUtils.lerp(390, 260, Math.max(s.rain, s.snow));
+      const stormHaze = Math.max(s.rain * 0.85, s.snow * 1.0);
+      fogRef.current.near = THREE.MathUtils.lerp(128, 48, stormHaze);
+      fogRef.current.far = THREE.MathUtils.lerp(420, 215, stormHaze);
     }
 
-    // Wet mirror reflections on asphalt during Rainy Monsoon season!
+    // Subtle rain gloss boost alongside shader puddle mask
     if (asphaltMatRef.current) {
-      asphaltMatRef.current.roughness = THREE.MathUtils.lerp(0.76, 0.16, s.rain);
-      asphaltMatRef.current.metalness = THREE.MathUtils.lerp(0.08, 0.42, s.rain);
+      asphaltMatRef.current.metalness = THREE.MathUtils.lerp(0.08, 0.45, s.rain);
     }
 
-    // Drift soft volumetric cumulus clouds & tint clouds gently for rainstorms
-    cloudsRef.current.forEach((sprite, idx) => {
-      if (!sprite) return;
-      sprite.position.x += dt * (0.45 + (idx % 3) * 0.22 + s.rain * 0.65);
-      if (sprite.position.x > 250) sprite.position.x = -250;
-    });
-    cloudMatsRef.current.forEach((mat) => {
-      if (mat) {
-        mat.color.lerpColors(palA.cloud, palB.cloud, k);
-      }
-    });
+    // Animated lake wave normal scrolling + Winter shore ice freeze
+    const wn = waterNormalRef.current;
+    if (wn) {
+      wn.offset.x += dt * (0.018 + s.rain * 0.032) * (1 - s.snow * 0.85);
+      wn.offset.y += dt * (0.012 + s.rain * 0.022) * (1 - s.snow * 0.85);
+    }
 
     if (lakeRef.current) {
-      lakeRef.current.material.roughness = 0.05 + Math.sin(state.clock.elapsedTime * 1.1) * 0.015;
+      lakeRef.current.material.color.lerpColors(palA.lake, palB.lake, k);
+      lakeRef.current.material.roughness = THREE.MathUtils.lerp(
+        0.06 + s.rain * 0.08,
+        0.38,
+        s.snow
+      );
+      lakeRef.current.material.normalScale.setScalar(
+        THREE.MathUtils.lerp(0.32 + s.rain * 0.28, 0.07, s.snow)
+      );
+    }
+
+    if (iceRimMatRef.current) {
+      iceRimMatRef.current.opacity = THREE.MathUtils.clamp(s.snow * 0.86, 0, 0.86);
     }
   });
 
@@ -356,106 +530,90 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
 
   return (
     <>
-      <fog ref={fogRef} attach="fog" args={["#cceaff", 115, 390]} />
+      <fog ref={fogRef} attach="fog" args={["#cbe3f4", 128, 420]} />
       <group>
-      {/* Dynamic Atmospheric Sky Dome */}
-      <mesh frustumCulled={false}>
-        <sphereGeometry args={[430, 32, 24]} />
-        <shaderMaterial
-          ref={skyMatRef}
-          vertexShader={SKY_VERT}
-          fragmentShader={SKY_FRAG}
-          uniforms={skyUniforms}
-          side={THREE.BackSide}
-          depthWrite={false}
-        />
-      </mesh>
-
-      {/* Volumetric Drifting Cumulus Cloud Sprites */}
-      {CLOUD_LAYERS.map(([x, y, z, scale], idx) => (
-        <sprite
-          key={idx}
-          ref={(el) => {
-            cloudsRef.current[idx] = el;
-          }}
-          position={[x, y, z]}
-          scale={[scale * 1.9, scale * 0.9, 1]}
-        >
-          <spriteMaterial
-            ref={(el) => {
-              cloudMatsRef.current[idx] = el;
-            }}
-            map={textures.cloud}
-            transparent
-            opacity={0.82}
+        {/* Volumetric Procedural Sky Dome with Animated FBM Clouds */}
+        <mesh frustumCulled={false}>
+          <sphereGeometry args={[460, 48, 32]} />
+          <shaderMaterial
+            ref={skyMatRef}
+            vertexShader={SKY_VERT}
+            fragmentShader={SKY_FRAG}
+            uniforms={skyUniforms}
+            side={THREE.BackSide}
             depthWrite={false}
           />
-        </sprite>
-      ))}
+        </mesh>
 
-      {/* Sculpted Open-World Alpine Valley Terrain */}
-      <mesh geometry={geometries.terrainGeo} receiveShadow>
-        <meshStandardMaterial
-          map={textures.grass}
-          vertexColors
-          roughness={0.88}
-          metalness={0.04}
+        {/* Sculpted Open-World Alpine Valley Terrain with Seasonal Snow Shader */}
+        <mesh geometry={geometries.terrainGeo} material={materials.terrainMat} receiveShadow />
+
+        {/* Gravel Shoreline, Normal-Mapped Mirror Alpine Lake & Winter Frozen Ice Rim */}
+        <mesh
+          position={[-10, -0.87, 5]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          material={materials.shoreMat}
+          receiveShadow
+        >
+          <ringGeometry args={[33.5, 43.0, 56]} />
+        </mesh>
+        <mesh ref={lakeRef} position={[-10, -0.82, 5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+          <circleGeometry args={[37.2, 56]} />
+          <meshPhysicalMaterial
+            color="#0c5f8a"
+            normalMap={textures.waterNormal}
+            normalScale={new THREE.Vector2(0.32, 0.32)}
+            roughness={0.06}
+            metalness={0.58}
+            clearcoat={1}
+            clearcoatRoughness={0.04}
+            envMapIntensity={1.9}
+          />
+        </mesh>
+        <mesh position={[-10, -0.79, 5]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[21.5, 37.1, 56]} />
+          <meshStandardMaterial
+            ref={iceRimMatRef}
+            color="#d9e8f4"
+            roughness={0.28}
+            metalness={0.18}
+            transparent
+            opacity={0}
+            depthWrite={false}
+          />
+        </mesh>
+
+        {/* Graded Gravel Shoulder Embankment & Rolled Concrete Road Curbs (with Snow Drifts!) */}
+        <mesh geometry={geometries.shoulderGeo} material={materials.shoulderMat} receiveShadow />
+        <mesh geometry={geometries.curbGeo} material={materials.curbMat} receiveShadow />
+
+        {/* Primary Two-Lane Paved Asphalt Parkway with Wet Puddle & Snow-Margin Shaders */}
+        <mesh
+          ref={(m) => {
+            if (m) asphaltMatRef.current = m.material;
+          }}
+          geometry={geometries.asphaltGeo}
+          material={materials.asphaltMat}
+          receiveShadow
         />
-      </mesh>
 
-      {/* Natural Gravel/Pebble Lake Shoreline & Mirror Alpine Valley Lake at (-10, -0.82, 5) */}
-      <mesh position={[-10, -0.87, 5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <ringGeometry args={[34, 42.5, 48]} />
-        <meshStandardMaterial color="#878073" roughness={0.94} />
-      </mesh>
-      <mesh ref={lakeRef} position={[-10, -0.82, 5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <circleGeometry args={[37, 48]} />
-        <meshPhysicalMaterial
-          color="#0369a1"
-          roughness={0.05}
-          metalness={0.52}
-          clearcoat={1}
-          clearcoatRoughness={0.03}
-          envMapIntensity={1.85}
-        />
-      </mesh>
-
-      {/* Graded Gravel Shoulder Embankment & Rolled Concrete Road Gutter Curbs */}
-      <mesh geometry={geometries.shoulderGeo} receiveShadow>
-        <meshStandardMaterial color="#676e78" roughness={0.92} metalness={0.04} />
-      </mesh>
-      <mesh geometry={geometries.curbGeo} receiveShadow>
-        <meshStandardMaterial map={textures.concrete} roughness={0.82} metalness={0.06} />
-      </mesh>
-
-      {/* Primary Two-Lane Paved Asphalt Parkway with Smooth Mipmapped Bump & Roughness */}
-      <mesh geometry={geometries.asphaltGeo} receiveShadow>
-        <meshStandardMaterial
-          ref={asphaltMatRef}
-          map={textures.asphalt.map}
-          bumpMap={textures.asphalt.bumpMap}
-          bumpScale={0.015}
-          roughnessMap={textures.asphalt.roughnessMap}
-          roughness={0.78}
-          metalness={0.08}
-          envMapIntensity={1.45}
-        />
-      </mesh>
-
-      {/* 7 Smooth Paved Destination Turnout Aprons & Plazas */}
-      {spurs.map((s) => (
-        <group key={s.id}>
-          <mesh position={s.pos} rotation={[0, s.yaw, 0]} receiveShadow>
-            <boxGeometry args={[10.8, 0.042, s.len]} />
-            <meshStandardMaterial map={textures.paver} roughness={0.74} />
-          </mesh>
-          <mesh position={[s.stopPos[0], 0.046, s.stopPos[2]]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-            <circleGeometry args={[14.0, 42]} />
-            <meshStandardMaterial map={textures.paver} roughness={0.74} />
-          </mesh>
-        </group>
-      ))}
-    </group>
+        {/* 7 Smooth Paved Destination Turnout Aprons & Plazas */}
+        {spurs.map((s) => (
+          <group key={s.id}>
+            <mesh position={s.pos} rotation={[0, s.yaw, 0]} material={materials.paverMat} receiveShadow>
+              <boxGeometry args={[10.8, 0.042, s.len]} />
+            </mesh>
+            <mesh
+              position={[s.stopPos[0], 0.046, s.stopPos[2]]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              material={materials.paverMat}
+              receiveShadow
+            >
+              <circleGeometry args={[14.0, 48]} />
+            </mesh>
+          </group>
+        ))}
+      </group>
     </>
   );
 }

@@ -1,8 +1,9 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { CERTIFICATIONS, EDUCATION, INTERNSHIPS, PROFILE } from "../../constants/portfolioData";
 import { SKILLS } from "../../constants/skills";
+import { createStuccoPbrMaps } from "./driving/drivingTextures";
 import { createRealisticEarthTexture } from "./realisticAssets";
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
@@ -372,9 +373,11 @@ export function SectionMiniWorlds3D({
     const loader = new THREE.TextureLoader();
     const portraitTex = loader.load(PROFILE.photo);
     portraitTex.colorSpace = THREE.SRGBColorSpace;
+    const stone = createStuccoPbrMaps("#e5e2db", 2);
 
     return {
       portraitTex,
+      stone,
       codeScreenTex: createCodeMonitorTexture(),
       eduBannerTex: createAcademicBannerTexture(),
       emailScreenTex: createEmailScreenTexture(),
@@ -384,6 +387,21 @@ export function SectionMiniWorlds3D({
       earthTex: createRealisticEarthTexture(),
     };
   }, []);
+
+  useEffect(() => {
+    return () => {
+      assets.portraitTex.dispose();
+      assets.stone.map.dispose();
+      assets.stone.bumpMap.dispose();
+      assets.codeScreenTex.dispose();
+      assets.eduBannerTex.dispose();
+      assets.emailScreenTex.dispose();
+      assets.skillBadges.forEach((t) => t.dispose());
+      assets.certPlaques.forEach((t) => t.dispose());
+      assets.resumeTex.dispose();
+      assets.earthTex.dispose();
+    };
+  }, [assets]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
@@ -490,18 +508,22 @@ export function SectionMiniWorlds3D({
               ref={(el) => {
                 daisBaseMatsRef.current[0] = el;
               }}
+              bumpMap={assets.stone.bumpMap}
+              bumpScale={0.03}
               color="#091128"
               metalness={0.35}
-              roughness={0.4}
+              roughness={0.44}
             />
           </mesh>
           <mesh position={[0, 0.24, 0]}>
             <cylinderGeometry args={[1.9, 2.1, 0.1, 48]} />
             <meshStandardMaterial
               ref={daisTopMatRef}
+              bumpMap={assets.stone.bumpMap}
+              bumpScale={0.02}
               color="#0f172a"
-              metalness={0.45}
-              roughness={0.32}
+              metalness={0.42}
+              roughness={0.36}
             />
           </mesh>
           <mesh position={[0, 0.31, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -561,9 +583,11 @@ export function SectionMiniWorlds3D({
               ref={(el) => {
                 daisBaseMatsRef.current[1] = el;
               }}
+              bumpMap={assets.stone.bumpMap}
+              bumpScale={0.03}
               color="#091128"
               metalness={0.3}
-              roughness={0.45}
+              roughness={0.48}
             />
           </mesh>
           <mesh position={[0, 0.28, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -628,9 +652,11 @@ export function SectionMiniWorlds3D({
               ref={(el) => {
                 daisBaseMatsRef.current[2] = el;
               }}
+              bumpMap={assets.stone.bumpMap}
+              bumpScale={0.03}
               color="#091128"
               metalness={0.35}
-              roughness={0.4}
+              roughness={0.44}
             />
           </mesh>
           <mesh position={[0, 0.28, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -702,9 +728,11 @@ export function SectionMiniWorlds3D({
               ref={(el) => {
                 daisBaseMatsRef.current[3] = el;
               }}
+              bumpMap={assets.stone.bumpMap}
+              bumpScale={0.03}
               color="#091128"
-              metalness={0.4}
-              roughness={0.35}
+              metalness={0.38}
+              roughness={0.4}
             />
           </mesh>
           <mesh position={[0, 1.85, 0]}>
@@ -762,9 +790,11 @@ export function SectionMiniWorlds3D({
               ref={(el) => {
                 daisBaseMatsRef.current[4] = el;
               }}
+              bumpMap={assets.stone.bumpMap}
+              bumpScale={0.03}
               color="#091128"
               metalness={0.35}
-              roughness={0.4}
+              roughness={0.44}
             />
           </mesh>
           <mesh position={[0, 0.28, 0]} rotation={[Math.PI / 2, 0, 0]}>
@@ -831,9 +861,11 @@ export function SectionMiniWorlds3D({
               ref={(el) => {
                 daisBaseMatsRef.current[5] = el;
               }}
+              bumpMap={assets.stone.bumpMap}
+              bumpScale={0.03}
               color="#091128"
               metalness={0.35}
-              roughness={0.4}
+              roughness={0.44}
             />
           </mesh>
 

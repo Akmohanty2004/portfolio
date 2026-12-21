@@ -37,6 +37,7 @@ export function DestinationModal({
 }) {
   const [projIdx, setProjIdx] = useState(initialProjectIdx);
   const [imgIdx, setImgIdx] = useState(0);
+  const [failedImgUrls, setFailedImgUrls] = useState({});
   const [skillCat, setSkillCat] = useState("All");
   const [collapsed, setCollapsed] = useState(false);
   const [contactOpen, setContactOpen] = useState(false);
@@ -52,6 +53,10 @@ export function DestinationModal({
     : activeProj?.artwork
       ? [activeProj.artwork]
       : [];
+  const rawImg = activeImgs[imgIdx % Math.max(1, activeImgs.length)];
+  const artworkFallback =
+    activeProj?.artwork && !failedImgUrls[activeProj.artwork] ? activeProj.artwork : "";
+  const displayImg = rawImg && !failedImgUrls[rawImg] ? rawImg : artworkFallback;
 
   const sendQuickMessage = (e) => {
     e.preventDefault();
@@ -263,12 +268,23 @@ export function DestinationModal({
               </div>
 
               <div className="relative overflow-hidden rounded-xl border border-white/15 bg-slate-950">
-                {activeImgs[imgIdx % Math.max(1, activeImgs.length)] && (
+                {displayImg ? (
                   <img
-                    src={activeImgs[imgIdx % activeImgs.length]}
+                    src={displayImg}
                     alt={activeProj.title}
+                    onError={() =>
+                      setFailedImgUrls((prev) =>
+                        prev[displayImg] ? prev : { ...prev, [displayImg]: true }
+                      )
+                    }
                     className="h-32 w-full object-cover"
                   />
+                ) : (
+                  <div className="flex h-32 w-full flex-col items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-950 px-4 text-center">
+                    <Sparkles size={18} className="mb-1 text-emerald-400" />
+                    <p className="font-display text-xs font-bold text-slate-200">{activeProj.title}</p>
+                    <p className="mt-0.5 text-[10px] text-slate-400">Preview Unavailable</p>
+                  </div>
                 )}
                 {activeImgs.length > 1 && (
                   <div className="absolute inset-x-2 top-1/2 flex -translate-y-1/2 justify-between">

@@ -411,6 +411,15 @@ export function sampleOpenWorldTerrainY(x, z) {
   return hills * roadFlatten * plazaFlatten - lakeCarve;
 }
 
+/**
+ * Unified vehicle ground contact height accounting for the raised 0.048m asphalt/plaza pavement deck
+ * so tires sit flush on top of roads and plazas across every game phase and teleport.
+ */
+export function sampleVehicleGroundY(x, z) {
+  const baseY = sampleOpenWorldTerrainY(x, z);
+  return baseY > -0.05 && baseY < 0.14 ? baseY + 0.048 : baseY;
+}
+
 function distSqToSegment2D(px, pz, ax, az, bx, bz) {
   const vx = bx - ax;
   const vz = bz - az;
@@ -688,12 +697,19 @@ export function resolveWorldCollisions(x, z, entityRadius = 1.95, garageUnlocked
     }
   }
 
-  // Closed Garage Door Gate (blocks entering [-39..-29, z < -158.2] until all 7 keys are collected!)
-  if (!garageUnlocked && Math.abs(outX - HOME_GARAGE.garageParkPos[0]) < 5.6 && outZ < -157.8 && outZ > -168) {
-    outZ = -157.8;
-    hitNx = 0;
-    hitNz = 1;
-    collided = true;
+  // Closed Garage Door Gate (blocks crossing the z = -159.1 sill plane until all 7 keys are collected)
+  if (!garageUnlocked && Math.abs(outX - HOME_GARAGE.garageParkPos[0]) < 5.6) {
+    if (outZ >= -159.6 && outZ < -157.8) {
+      outZ = -157.8;
+      hitNx = 0;
+      hitNz = 1;
+      collided = true;
+    } else if (outZ > -161.2 && outZ < -159.6) {
+      outZ = -161.2;
+      hitNx = 0;
+      hitNz = -1;
+      collided = true;
+    }
   }
 
   // Valley perimeter ridge wall

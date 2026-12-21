@@ -34,8 +34,8 @@ export function DrivingLoadingScreen({ ready, onDone }) {
       setProgress((prev) => Math.min(92, prev + Math.max(4, (92 - prev) * 0.35)));
     }, 40);
 
-    // Failsafe guarantee so loader never stalls even if WebGL warmup takes longer
-    const failsafe = setTimeout(finishOnce, 1800);
+    // Failsafe guarantee so loader never stalls even if WebGL warmup takes longer on slower GPUs
+    const failsafe = setTimeout(finishOnce, 4500);
 
     return () => {
       clearInterval(timer);

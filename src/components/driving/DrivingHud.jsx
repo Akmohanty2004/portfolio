@@ -133,7 +133,8 @@ export function DrivingHud({
   });
 
   const isExploring = experiencePhase === "driving" || experiencePhase === "on_foot";
-  const showTopNav = isExploring || experiencePhase === "reboarding" || experiencePhase === "exiting";
+  const isTransitioning = experiencePhase === "reboarding" || experiencePhase === "exiting";
+  const showTopNav = isExploring || isTransitioning;
 
   return (
     <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-2.5 select-none sm:p-4">
@@ -151,8 +152,9 @@ export function DrivingHud({
 
             <button
               onClick={onToggleAutoTour}
+              disabled={isTransitioning}
               title={autoTourActive ? "Stop Autonomous Tour" : "Auto-Drive All 7 Chapters"}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold shadow-lg transition sm:px-3.5 sm:py-2 sm:text-xs ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold shadow-lg transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3.5 sm:py-2 sm:text-xs ${
                 autoTourActive
                   ? "bg-gradient-to-r from-amber-500 to-rose-500 text-white"
                   : "border border-emerald-400/45 bg-emerald-500/20 text-emerald-200 backdrop-blur-md hover:bg-emerald-500/35"
@@ -171,12 +173,13 @@ export function DrivingHud({
             {showTopNav && (
               <button
                 onClick={onTeleportHome}
+                disabled={isTransitioning}
                 title={
                   garageUnlocked
                     ? "7/7 Keys Unlocked! Jump to Home Garage"
                     : `Collect all 7 Keys (${collectedKeys.length}/7) to unlock Home Garage`
                 }
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-extrabold shadow-lg backdrop-blur-md transition sm:px-3 sm:py-2 sm:text-xs ${
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-extrabold shadow-lg backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 sm:py-2 sm:text-xs ${
                   garageUnlocked
                     ? "border-amber-300/70 bg-amber-400 text-slate-950 hover:brightness-110"
                     : "border-amber-400/40 bg-slate-950/85 text-amber-300 hover:border-amber-300"
@@ -198,8 +201,9 @@ export function DrivingHud({
                   <button
                     key={dest.id}
                     onClick={() => onTeleportDestination(dest.id)}
+                    disabled={isTransitioning}
                     title={`Drive / Jump to ${dest.number} · ${dest.shortLabel}${hasKey ? " (Key Collected)" : " (Key Missing)"}`}
-                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                       isNear
                         ? "bg-sky-500 text-slate-950 shadow"
                         : hasKey
@@ -216,8 +220,9 @@ export function DrivingHud({
               })}
               <button
                 onClick={onTeleportHome}
+                disabled={isTransitioning}
                 title="Jump to Ashis's Smart Home Garage"
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition ${
+                className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   nearHomeGarage
                     ? "bg-amber-400 text-slate-950 shadow"
                     : garageUnlocked
@@ -271,7 +276,8 @@ export function DrivingHud({
                 <button
                   key={dest.id}
                   onClick={() => onTeleportDestination(dest.id)}
-                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition ${
+                  disabled={isTransitioning}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     isNear
                       ? "bg-sky-500 text-slate-950 shadow"
                       : hasKey
@@ -288,7 +294,8 @@ export function DrivingHud({
             })}
             <button
               onClick={onTeleportHome}
-              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition ${
+              disabled={isTransitioning}
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[10px] font-bold backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-50 ${
                 nearHomeGarage
                   ? "bg-amber-400 text-slate-950 shadow"
                   : "border border-amber-400/35 bg-slate-950/80 text-amber-200"
@@ -671,8 +678,9 @@ export function DrivingHud({
                   return (
                     <g
                       key={d.id}
-                      className="cursor-pointer"
+                      className={isTransitioning ? "cursor-not-allowed opacity-50" : "cursor-pointer"}
                       onClick={() => {
+                        if (isTransitioning) return;
                         onTeleportDestination(d.id);
                         setMapExpanded(false);
                       }}
@@ -699,8 +707,9 @@ export function DrivingHud({
                   );
                 })}
                 <g
-                  className="cursor-pointer"
+                  className={isTransitioning ? "cursor-not-allowed opacity-50" : "cursor-pointer"}
                   onClick={() => {
+                    if (isTransitioning) return;
                     onTeleportHome();
                     setMapExpanded(false);
                   }}
@@ -803,21 +812,23 @@ export function DrivingHud({
                 {WORLD_DESTINATIONS.map((d) => (
                   <button
                     key={d.id}
+                    disabled={isTransitioning}
                     onClick={() => {
                       onTeleportDestination(d.id);
                       onTogglePause();
                     }}
-                    className="cursor-pointer rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-sky-500 hover:text-slate-950"
+                    className="cursor-pointer rounded-full bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-100 hover:bg-sky-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {d.number}. {d.shortLabel}
                   </button>
                 ))}
                 <button
+                  disabled={isTransitioning}
                   onClick={() => {
                     onTeleportHome();
                     onTogglePause();
                   }}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950"
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-amber-400/40 bg-amber-400/15 px-3 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-400 hover:text-slate-950 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Home size={12} />
                   <span>Ashis&apos;s Home Garage</span>
@@ -827,11 +838,12 @@ export function DrivingHud({
 
             <div className="flex flex-wrap gap-2 pt-1">
               <button
+                disabled={isTransitioning}
                 onClick={() => {
                   onToggleAutoTour();
                   onTogglePause();
                 }}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/35"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full bg-emerald-500/20 px-4 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/35 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Bot size={14} />
                 <span>{autoTourActive ? "Stop Auto-Tour" : "Start Auto-Tour Journey"}</span>

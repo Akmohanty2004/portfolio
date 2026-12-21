@@ -1,17 +1,29 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
-import { PROP_PLACEMENTS } from "../../../constants/drivingWorldData";
 import {
-  createFoliageCanopyTexture,
-  createPineBoughTexture,
-  createRealisticBarkTexture,
-} from "../realisticAssets";
-import { createPineSprigAlphaTexture, createRockSurfaceTexture } from "./drivingTextures";
+  PROP_PLACEMENTS,
+  ROAD_SAMPLES,
+  ROAD_WIDTH,
+  sampleOpenWorldTerrainY,
+} from "../../../constants/drivingWorldData";
+import { createFoliageCanopyTexture, createPineBoughTexture } from "../realisticAssets";
+import {
+  createBarkPbrMaps,
+  createPineSprigAlphaTexture,
+  createRockPbrMaps,
+} from "./drivingTextures";
+import { applySeasonalShader } from "./seasonalMaterial";
 
-const OAK_TINTS = ["#ffffff", "#e7f6dc", "#d9f0c7", "#eef5cf", "#f3e8be"];
-const PINE_TINTS = ["#ffffff", "#dceee0", "#cde5d3", "#e6f2e2"];
+const OAK_TINTS = ["#ffffff", "#e7f6dc", "#d9f0c7", "#eef5cf", "#f0e7be"];
+const PINE_TINTS = ["#ffffff", "#d8eadc", "#c8e0cf", "#e3efe0"];
 const ROCK_TINTS = ["#8b939c", "#747c85", "#9ca3af", "#7f857b"];
+const FLOWER_TINTS = ["#ffffff", "#fef08a", "#fbcfe8", "#dbeafe", "#d9f99d"];
+
+const seeded = (n) => {
+  const s = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+};
 
 function createLampPoolTexture() {
   const canvas = document.createElement("canvas");
@@ -19,8 +31,8 @@ function createLampPoolTexture() {
   canvas.height = 128;
   const ctx = canvas.getContext("2d");
   const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 64);
-  g.addColorStop(0.0, "rgba(254, 240, 185, 0.55)");
-  g.addColorStop(0.45, "rgba(251, 191, 36, 0.18)");
+  g.addColorStop(0.0, "rgba(254, 240, 185, 0.58)");
+  g.addColorStop(0.45, "rgba(251, 191, 36, 0.2)");
   g.addColorStop(1.0, "rgba(251, 191, 36, 0.0)");
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 128, 128);
@@ -30,11 +42,38 @@ function createLampPoolTexture() {
 }
 
 /**
- * Generates an organic multi-lobe foliage geometry (non-spherical displaced cluster)
- * so trees catch natural sunlit highlights & branch shadows instead of geometric balls.
+ * Generates an organic scalloped drooping alpine spruce whorl (not a flat smooth cone!).
+ */
+function buildScallopedSpruceTierGeo(radius, height, radialSegs = 22) {
+  const geo = new THREE.ConeGeometry(radius, height, radialSegs, 5, false);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    const ang = Math.atan2(z, x);
+    // Relative height 0 (bottom skirt) .. 1 (apex)
+    const hNorm = (y + height * 0.5) / height;
+    const branchLobe =
+      1 +
+      (1 - hNorm) *
+        (0.22 * Math.sin(ang * 7 + 0.5) + 0.14 * Math.cos(ang * 11 - 0.8) + 0.08 * Math.sin(ang * 15));
+    const droopY = (1 - hNorm) * -0.26 * Math.abs(Math.sin(ang * 7 + 0.5));
+    const flare = Math.pow(1 - hNorm * 0.12, 0.8);
+    if (r > 0.01) {
+      pos.setXYZ(i, x * branchLobe * flare, y + droopY, z * branchLobe * flare);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Multi-lobe organic foliage geometry catching directional sunlight & snow cleanly.
  */
 function buildOrganicCanopyGeo() {
-  const geo = new THREE.IcosahedronGeometry(1.55, 2);
+  const geo = new THREE.IcosahedronGeometry(1.52, 2);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -42,18 +81,15 @@ function buildOrganicCanopyGeo() {
     const z = pos.getZ(i);
     const n =
       1 +
-      0.18 * Math.sin(x * 2.4 + y * 1.8) +
-      0.14 * Math.cos(z * 2.7 - y * 2.1) +
-      0.1 * Math.sin((x + z) * 3.1);
-    pos.setXYZ(i, x * n * 1.12, y * n * 0.88, z * n * 1.12);
+      0.2 * Math.sin(x * 2.5 + y * 1.9) +
+      0.16 * Math.cos(z * 2.8 - y * 2.2) +
+      0.11 * Math.sin((x + z) * 3.3);
+    pos.setXYZ(i, x * n * 1.15, y * n * 0.86, z * n * 1.15);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
-/**
- * Generates natural displaced quarry/granite boulder geometry.
- */
 function buildDisplacedBoulderGeo() {
   const geo = new THREE.IcosahedronGeometry(1.15, 2);
   const pos = geo.attributes.position;
@@ -63,18 +99,15 @@ function buildDisplacedBoulderGeo() {
     const z = pos.getZ(i);
     const crag =
       1 +
-      0.24 * Math.sin(x * 2.9 + 0.7) * Math.cos(z * 2.6 - 0.4) +
-      0.15 * Math.cos(y * 3.4 + x * 1.7);
-    const flatBottom = y < 0 ? 0.65 : 1.0;
+      0.25 * Math.sin(x * 2.9 + 0.7) * Math.cos(z * 2.6 - 0.4) +
+      0.16 * Math.cos(y * 3.4 + x * 1.7);
+    const flatBottom = y < 0 ? 0.62 : 1.0;
     pos.setXYZ(i, x * crag, y * crag * flatBottom, z * crag);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
-/**
- * Sweeping cobra-head highway streetlight cantilevered arm curving seamlessly from mast to luminaire.
- */
 function buildStreetlightArmGeo() {
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 6.35, 0),
@@ -87,26 +120,30 @@ function buildStreetlightArmGeo() {
 
 /**
  * Photorealistic GPU-Instanced World Props synchronized directly with shared world colliders:
- * - Multi-limb Broadleaf Oaks with outer lacy alpha-cutout botanical leaf sprays
- * - Tiered Alpine Pines with feathery scalloped spruce branch whorls
- * - Displaced weathered granite valley boulders
- * - Concrete-footed Cobra-Head LED streetlights with sweeping arms & responsive road glow pools
+ * - Scalloped drooping Alpine Spruces & Multi-limb Broadleaf Oaks with dynamic seasonal foliage
+ *   & top-facing Winter snow-blanket shader accumulation
+ * - Craggy granite boulders with mossy bump maps & snow caps
+ * - Cobra-head highway LED streetlights + road reflective delineator guideposts
+ * - Meadow grass & wildflower tufts
  */
 export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQuality }) {
   const qualityMult = graphicsQuality === "low" ? 0.55 : graphicsQuality === "medium" ? 0.8 : 1;
 
   const textures = useMemo(() => {
-    const bark = createRealisticBarkTexture();
+    const bark = createBarkPbrMaps();
     const pineCore = createPineBoughTexture();
     const pineSprig = createPineSprigAlphaTexture();
-    const canopy = createFoliageCanopyTexture("#124023", "#236e38", "#5eb848");
-    const rock = createRockSurfaceTexture();
+    const canopy = createFoliageCanopyTexture("#144224", "#286e38", "#65b349");
+    const rock = createRockPbrMaps();
     const lampPool = createLampPoolTexture();
     return { bark, pineCore, pineSprig, canopy, rock, lampPool };
   }, []);
 
   const geos = useMemo(
     () => ({
+      pineLow: buildScallopedSpruceTierGeo(2.2, 2.75, 22),
+      pineMid: buildScallopedSpruceTierGeo(1.68, 2.45, 20),
+      pineTop: buildScallopedSpruceTierGeo(1.12, 2.0, 18),
       oakCanopy: buildOrganicCanopyGeo(),
       boulder: buildDisplacedBoulderGeo(),
       lampArm: buildStreetlightArmGeo(),
@@ -114,22 +151,128 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
     []
   );
 
-  useEffect(() => {
-    return () => {
-      textures.bark.dispose();
-      textures.pineCore.dispose();
-      textures.pineSprig.dispose();
-      textures.canopy.dispose();
-      textures.rock.dispose();
-      textures.lampPool.dispose();
-      geos.oakCanopy.dispose();
-      geos.boulder.dispose();
-      geos.lampArm.dispose();
+  const materials = useMemo(() => {
+    const barkMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.bark.map,
+        bumpMap: textures.bark.bumpMap,
+        bumpScale: 0.08,
+        roughness: 0.94,
+      }),
+      { kind: "architecture", snowStrength: 0.4, wetStrength: 0.7 }
+    );
+    const pineCoreMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({ map: textures.pineCore, roughness: 0.86 }),
+      { kind: "foliage", snowStrength: 1.0, wetStrength: 0.65 }
+    );
+    const pineSprigMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.pineSprig,
+        alphaTest: 0.34,
+        side: THREE.DoubleSide,
+        roughness: 0.88,
+      }),
+      { kind: "foliage", snowStrength: 0.95, wetStrength: 0.6 }
+    );
+    const oakCanopyMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({ map: textures.canopy, roughness: 0.84 }),
+      { kind: "foliage", snowStrength: 0.82, wetStrength: 0.6 }
+    );
+    const oakSprayMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.canopy,
+        alphaTest: 0.46,
+        side: THREE.DoubleSide,
+        roughness: 0.86,
+      }),
+      { kind: "foliage", snowStrength: 0.86, wetStrength: 0.55 }
+    );
+    const rockMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        map: textures.rock.map,
+        bumpMap: textures.rock.bumpMap,
+        bumpScale: 0.14,
+        roughness: 0.92,
+        metalness: 0.04,
+      }),
+      { kind: "architecture", snowStrength: 1.0, wetStrength: 0.72 }
+    );
+    const lampBaseMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.85 }),
+      { kind: "architecture", snowStrength: 0.85, wetStrength: 0.6 }
+    );
+    const lampHousingMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({ color: "#1e293b", metalness: 0.78, roughness: 0.25 }),
+      { kind: "architecture", snowStrength: 0.9, wetStrength: 0.6 }
+    );
+    const tuftMat = applySeasonalShader(
+      new THREE.MeshStandardMaterial({
+        color: "#6b9944",
+        roughness: 0.88,
+        side: THREE.DoubleSide,
+      }),
+      { kind: "foliage", snowStrength: 0.95, wetStrength: 0.5 }
+    );
+    return {
+      barkMat,
+      pineCoreMat,
+      pineSprigMat,
+      oakCanopyMat,
+      oakSprayMat,
+      rockMat,
+      lampBaseMat,
+      lampHousingMat,
+      tuftMat,
     };
-  }, [textures, geos]);
+  }, [textures]);
 
-  const placements = useMemo(
-    () => ({
+  // Build roadside reflective delineator guideposts + meadow grass/wildflower tuft placements
+  const placements = useMemo(() => {
+    const guidePosts = [];
+    const step = 4;
+    for (let i = 0; i < ROAD_SAMPLES.length; i += step) {
+      const s = ROAD_SAMPLES[i];
+      const sideX = -s.tz;
+      const sideZ = s.tx;
+      const offset = ROAD_WIDTH * 0.5 + 1.15;
+      // Place outer posts cleanly along main highway curve (skip near destination spurs handled gently by spacing)
+      if (i % 8 === 0) {
+        guidePosts.push({
+          x: s.x + sideX * offset,
+          z: s.z + sideZ * offset,
+          yaw: Math.atan2(s.tx, s.tz),
+        });
+      }
+      guidePosts.push({
+        x: s.x - sideX * offset,
+        z: s.z - sideZ * offset,
+        yaw: Math.atan2(s.tx, s.tz) + Math.PI,
+      });
+    }
+
+    const tuftCount = Math.round(280 * qualityMult);
+    const tufts = [];
+    for (let i = 0; i < tuftCount; i++) {
+      const base =
+        i % 2 === 0
+          ? PROP_PLACEMENTS.oaks[i % Math.max(1, PROP_PLACEMENTS.oaks.length)]
+          : PROP_PLACEMENTS.pines[i % Math.max(1, PROP_PLACEMENTS.pines.length)];
+      if (!base) continue;
+      const ang = seeded(i * 11 + 3) * Math.PI * 2;
+      const dist = 2.4 + seeded(i * 13 + 7) * 5.2;
+      const x = base.x + Math.cos(ang) * dist;
+      const z = base.z + Math.sin(ang) * dist;
+      const y = sampleOpenWorldTerrainY(x, z);
+      tufts.push({
+        x,
+        y,
+        z,
+        scale: 0.65 + seeded(i * 17 + 1) * 0.75,
+        rot: seeded(i * 19 + 5) * Math.PI * 2,
+      });
+    }
+
+    return {
       pines: PROP_PLACEMENTS.pines.slice(0, Math.round(PROP_PLACEMENTS.pines.length * qualityMult)),
       oaks: PROP_PLACEMENTS.oaks.slice(0, Math.round(PROP_PLACEMENTS.oaks.length * qualityMult)),
       boulders: PROP_PLACEMENTS.boulders.slice(
@@ -138,9 +281,25 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       ),
       lamps: PROP_PLACEMENTS.lamps,
       studs: PROP_PLACEMENTS.studs,
-    }),
-    [qualityMult]
-  );
+      guidePosts,
+      tufts,
+    };
+  }, [qualityMult]);
+
+  useEffect(() => {
+    return () => {
+      textures.bark.map.dispose();
+      textures.bark.bumpMap.dispose();
+      textures.pineCore.dispose();
+      textures.pineSprig.dispose();
+      textures.canopy.dispose();
+      textures.rock.map.dispose();
+      textures.rock.bumpMap.dispose();
+      textures.lampPool.dispose();
+      Object.values(geos).forEach((g) => g.dispose());
+      Object.values(materials).forEach((m) => m.dispose());
+    };
+  }, [textures, geos, materials]);
 
   const pineTrunkRef = useRef(null);
   const pineLowRef = useRef(null);
@@ -155,10 +314,12 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
   const oakBranchRRef = useRef(null);
   const oakCrownLowRef = useRef(null);
   const oakCrownTopRef = useRef(null);
+  const oakCrownSideRef = useRef(null);
   const oakSprayARef = useRef(null);
   const oakSprayBRef = useRef(null);
 
   const boulderRef = useRef(null);
+  const tuftRef = useRef(null);
 
   const lampBaseRef = useRef(null);
   const lampPoleRef = useRef(null);
@@ -169,12 +330,15 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
   const lampBulbMatRef = useRef(null);
   const lampPoolMatRef = useRef(null);
   const studRef = useRef(null);
+  const guidePostRef = useRef(null);
+  const guideReflectorRef = useRef(null);
 
   useEffect(() => {
     const dummy = new THREE.Object3D();
     const col = new THREE.Color();
 
-    // 1. Layered Feathery Pines
+    // 1. Scalloped Drooping Alpine Spruce / Pine Trees
+    dummy.rotation.order = "XYZ";
     placements.pines.forEach((p, idx) => {
       col.set(PINE_TINTS[idx % PINE_TINTS.length]);
 
@@ -184,35 +348,34 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       dummy.updateMatrix();
       pineTrunkRef.current?.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(p.x, p.y + 2.75 * p.scale, p.z);
-      dummy.scale.set(p.scale, p.scale, p.scale);
+      dummy.position.set(p.x, p.y + 2.7 * p.scale, p.z);
+      dummy.scale.setScalar(p.scale);
       dummy.updateMatrix();
       pineLowRef.current?.setMatrixAt(idx, dummy.matrix);
       pineLowRef.current?.setColorAt(idx, col);
 
-      dummy.position.set(p.x, p.y + 4.25 * p.scale, p.z);
-      dummy.rotation.set(0, p.rot + 0.7, 0);
+      dummy.position.set(p.x, p.y + 4.28 * p.scale, p.z);
+      dummy.rotation.set(0, p.rot + 0.72, 0);
       dummy.updateMatrix();
       pineMidRef.current?.setMatrixAt(idx, dummy.matrix);
       pineMidRef.current?.setColorAt(idx, col);
 
-      dummy.position.set(p.x, p.y + 5.65 * p.scale, p.z);
-      dummy.rotation.set(0, p.rot + 1.4, 0);
+      dummy.position.set(p.x, p.y + 5.75 * p.scale, p.z);
+      dummy.rotation.set(0, p.rot + 1.45, 0);
       dummy.updateMatrix();
       pineTopRef.current?.setMatrixAt(idx, dummy.matrix);
       pineTopRef.current?.setColorAt(idx, col);
 
-      // Feathery scalloped horizontal pine branch disks breaking up cone silhouettes
       dummy.position.set(p.x, p.y + 2.35 * p.scale, p.z);
       dummy.rotation.set(-Math.PI / 2 + 0.08, 0, p.rot);
-      dummy.scale.setScalar(p.scale * 4.4);
+      dummy.scale.setScalar(p.scale * 4.5);
       dummy.updateMatrix();
       pineBoughARef.current?.setMatrixAt(idx, dummy.matrix);
       pineBoughARef.current?.setColorAt(idx, col);
 
-      dummy.position.set(p.x, p.y + 3.85 * p.scale, p.z);
+      dummy.position.set(p.x, p.y + 3.92 * p.scale, p.z);
       dummy.rotation.set(-Math.PI / 2 - 0.06, 0, p.rot + 0.9);
-      dummy.scale.setScalar(p.scale * 3.3);
+      dummy.scale.setScalar(p.scale * 3.4);
       dummy.updateMatrix();
       pineBoughBRef.current?.setMatrixAt(idx, dummy.matrix);
       pineBoughBRef.current?.setColorAt(idx, col);
@@ -224,13 +387,13 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       }
     });
 
-    // 2. Multi-Limb Organic Broadleaf Oaks + Lacy Foliage Sprays
+    // 2. Multi-Limb Organic Broadleaf Oaks (3 asymmetrical canopy clusters + botanical sprays)
+    dummy.rotation.order = "YXZ";
     placements.oaks.forEach((o, idx) => {
       col.set(OAK_TINTS[idx % OAK_TINTS.length]);
       const cosR = Math.cos(o.rot);
       const sinR = Math.sin(o.rot);
 
-      // Root flare collar & tapered main trunk
       dummy.position.set(o.x, o.y + 0.35 * o.scale, o.z);
       dummy.rotation.set(0, o.rot, 0);
       dummy.scale.setScalar(o.scale);
@@ -243,7 +406,6 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       dummy.updateMatrix();
       oakTrunkRef.current?.setMatrixAt(idx, dummy.matrix);
 
-      // Forked major tree limbs supporting lateral foliage clusters
       dummy.position.set(o.x + cosR * 0.55 * o.scale, o.y + 2.9 * o.scale, o.z - sinR * 0.55 * o.scale);
       dummy.rotation.set(0.18, o.rot, -0.52);
       dummy.scale.setScalar(o.scale);
@@ -256,32 +418,37 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       dummy.updateMatrix();
       oakBranchRRef.current?.setMatrixAt(idx, dummy.matrix);
 
-      // Two asymmetrical sculpted organic foliage canopy masses
-      dummy.position.set(o.x - cosR * 0.35 * o.scale, o.y + 3.7 * o.scale, o.z + sinR * 0.35 * o.scale);
+      dummy.position.set(o.x - cosR * 0.42 * o.scale, o.y + 3.68 * o.scale, o.z + sinR * 0.42 * o.scale);
       dummy.rotation.set(0.1, o.rot, 0);
       dummy.scale.setScalar(o.scale * 1.15);
       dummy.updateMatrix();
       oakCrownLowRef.current?.setMatrixAt(idx, dummy.matrix);
       oakCrownLowRef.current?.setColorAt(idx, col);
 
-      dummy.position.set(o.x + cosR * 0.42 * o.scale, o.y + 4.35 * o.scale, o.z - sinR * 0.42 * o.scale);
+      dummy.position.set(o.x + cosR * 0.48 * o.scale, o.y + 4.38 * o.scale, o.z - sinR * 0.48 * o.scale);
       dummy.rotation.set(-0.1, o.rot + 1.2, 0.08);
-      dummy.scale.setScalar(o.scale * 0.98);
+      dummy.scale.setScalar(o.scale * 1.02);
       dummy.updateMatrix();
       oakCrownTopRef.current?.setMatrixAt(idx, dummy.matrix);
       oakCrownTopRef.current?.setColorAt(idx, col);
 
-      // Crossed alpha-cutout leaf spray planes giving sunlit leafy silhouette edges
-      dummy.position.set(o.x, o.y + 4.15 * o.scale, o.z);
+      dummy.position.set(o.x + sinR * 0.65 * o.scale, o.y + 3.85 * o.scale, o.z + cosR * 0.65 * o.scale);
+      dummy.rotation.set(0.14, o.rot + 2.3, -0.09);
+      dummy.scale.setScalar(o.scale * 0.88);
+      dummy.updateMatrix();
+      oakCrownSideRef.current?.setMatrixAt(idx, dummy.matrix);
+      oakCrownSideRef.current?.setColorAt(idx, col);
+
+      dummy.position.set(o.x, o.y + 4.2 * o.scale, o.z);
       dummy.rotation.set(0, o.rot + 0.35, 0);
-      dummy.scale.setScalar(o.scale * 5.2);
+      dummy.scale.setScalar(o.scale * 5.4);
       dummy.updateMatrix();
       oakSprayARef.current?.setMatrixAt(idx, dummy.matrix);
       oakSprayARef.current?.setColorAt(idx, col);
 
-      dummy.position.set(o.x, o.y + 4.15 * o.scale, o.z);
+      dummy.position.set(o.x, o.y + 4.2 * o.scale, o.z);
       dummy.rotation.set(0, o.rot + 1.92, 0);
-      dummy.scale.setScalar(o.scale * 5.0);
+      dummy.scale.setScalar(o.scale * 5.2);
       dummy.updateMatrix();
       oakSprayBRef.current?.setMatrixAt(idx, dummy.matrix);
       oakSprayBRef.current?.setColorAt(idx, col);
@@ -293,6 +460,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       oakBranchRRef,
       oakCrownLowRef,
       oakCrownTopRef,
+      oakCrownSideRef,
       oakSprayARef,
       oakSprayBRef,
     ].forEach((r) => {
@@ -303,6 +471,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
     });
 
     // 3. Sculpted Quarry Boulders
+    dummy.rotation.order = "XYZ";
     placements.boulders.forEach((b, idx) => {
       col.set(ROCK_TINTS[idx % ROCK_TINTS.length]);
       dummy.position.set(b.x, b.y + 0.1 * b.scale, b.z);
@@ -317,7 +486,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       if (boulderRef.current.instanceColor) boulderRef.current.instanceColor.needsUpdate = true;
     }
 
-    // 4. Unified Cobra-Head Streetlights (all elements aligned cleanly to lamp post frame)
+    // 4. Unified Cobra-Head Streetlights
     placements.lamps.forEach((l, idx) => {
       dummy.rotation.set(0, l.yaw, 0);
       dummy.scale.setScalar(1);
@@ -365,138 +534,212 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       studRef.current?.setMatrixAt(idx, dummy.matrix);
     });
     if (studRef.current) studRef.current.instanceMatrix.needsUpdate = true;
+
+    // 6. Roadside Reflective Delineator Guideposts
+    placements.guidePosts.forEach((g, idx) => {
+      const py = sampleOpenWorldTerrainY(g.x, g.z);
+      dummy.position.set(g.x, py + 0.42, g.z);
+      dummy.rotation.set(0, g.yaw, 0);
+      dummy.scale.setScalar(1);
+      dummy.updateMatrix();
+      guidePostRef.current?.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(g.x, py + 0.72, g.z);
+      dummy.updateMatrix();
+      guideReflectorRef.current?.setMatrixAt(idx, dummy.matrix);
+    });
+    if (guidePostRef.current) guidePostRef.current.instanceMatrix.needsUpdate = true;
+    if (guideReflectorRef.current) guideReflectorRef.current.instanceMatrix.needsUpdate = true;
+
+    // 7. Meadow Wildflower & Grass Tufts
+    placements.tufts.forEach((tf, idx) => {
+      col.set(FLOWER_TINTS[idx % FLOWER_TINTS.length]);
+      dummy.position.set(tf.x, tf.y + 0.24 * tf.scale, tf.z);
+      dummy.rotation.set(0, tf.rot, 0);
+      dummy.scale.set(tf.scale, tf.scale, tf.scale);
+      dummy.updateMatrix();
+      tuftRef.current?.setMatrixAt(idx, dummy.matrix);
+      tuftRef.current?.setColorAt(idx, col);
+    });
+    if (tuftRef.current) {
+      tuftRef.current.instanceMatrix.needsUpdate = true;
+      if (tuftRef.current.instanceColor) tuftRef.current.instanceColor.needsUpdate = true;
+    }
   }, [placements]);
 
   useFrame(() => {
     const tod = timeOfDayRef?.current ?? 0.2;
     const rain = seasonStateRef?.current?.rain || 0;
+    const snow = seasonStateRef?.current?.snow || 0;
     const duskFactor = THREE.MathUtils.clamp(
-      THREE.MathUtils.smoothstep(tod, 0.32, 0.85) + rain * 0.55,
+      THREE.MathUtils.smoothstep(tod, 0.28, 0.8) + rain * 0.65 + snow * 0.35,
       0,
       1
     );
     if (lampBulbMatRef.current) {
-      lampBulbMatRef.current.emissiveIntensity = 0.45 + duskFactor * 4.2;
+      lampBulbMatRef.current.emissiveIntensity = 0.45 + duskFactor * 4.4;
     }
     if (lampPoolMatRef.current) {
-      lampPoolMatRef.current.opacity = 0.04 + duskFactor * 0.48;
+      lampPoolMatRef.current.opacity = 0.04 + duskFactor * 0.5;
     }
   });
 
   return (
     <group>
-      {/* Realistic Feathery Alpine Spruce / Pine Trees */}
+      {/* Realistic Scalloped Drooping Alpine Spruce / Pine Trees */}
       {placements.pines.length > 0 && (
         <group>
-          <instancedMesh ref={pineTrunkRef} args={[null, null, placements.pines.length]} castShadow>
+          <instancedMesh
+            ref={pineTrunkRef}
+            args={[null, null, placements.pines.length]}
+            material={materials.barkMat}
+            castShadow
+          >
             <cylinderGeometry args={[0.14, 0.34, 4.0, 9]} />
-            <meshStandardMaterial map={textures.bark} roughness={0.94} />
           </instancedMesh>
-          <instancedMesh ref={pineLowRef} args={[null, null, placements.pines.length]} castShadow receiveShadow>
-            <coneGeometry args={[2.05, 2.5, 11]} />
-            <meshStandardMaterial map={textures.pineCore} roughness={0.88} />
-          </instancedMesh>
-          <instancedMesh ref={pineMidRef} args={[null, null, placements.pines.length]} castShadow receiveShadow>
-            <coneGeometry args={[1.55, 2.3, 11]} />
-            <meshStandardMaterial map={textures.pineCore} roughness={0.86} />
-          </instancedMesh>
-          <instancedMesh ref={pineTopRef} args={[null, null, placements.pines.length]} castShadow receiveShadow>
-            <coneGeometry args={[1.05, 1.9, 10]} />
-            <meshStandardMaterial map={textures.pineCore} roughness={0.84} />
-          </instancedMesh>
-          <instancedMesh ref={pineBoughARef} args={[null, null, placements.pines.length]}>
+          <instancedMesh
+            ref={pineLowRef}
+            args={[geos.pineLow, null, placements.pines.length]}
+            material={materials.pineCoreMat}
+            castShadow
+            receiveShadow
+          />
+          <instancedMesh
+            ref={pineMidRef}
+            args={[geos.pineMid, null, placements.pines.length]}
+            material={materials.pineCoreMat}
+            castShadow
+            receiveShadow
+          />
+          <instancedMesh
+            ref={pineTopRef}
+            args={[geos.pineTop, null, placements.pines.length]}
+            material={materials.pineCoreMat}
+            castShadow
+            receiveShadow
+          />
+          <instancedMesh
+            ref={pineBoughARef}
+            args={[null, null, placements.pines.length]}
+            material={materials.pineSprigMat}
+          >
             <planeGeometry args={[1, 1]} />
-            <meshStandardMaterial
-              map={textures.pineSprig}
-              alphaTest={0.35}
-              side={THREE.DoubleSide}
-              roughness={0.9}
-            />
           </instancedMesh>
-          <instancedMesh ref={pineBoughBRef} args={[null, null, placements.pines.length]}>
+          <instancedMesh
+            ref={pineBoughBRef}
+            args={[null, null, placements.pines.length]}
+            material={materials.pineSprigMat}
+          >
             <planeGeometry args={[1, 1]} />
-            <meshStandardMaterial
-              map={textures.pineSprig}
-              alphaTest={0.35}
-              side={THREE.DoubleSide}
-              roughness={0.9}
-            />
           </instancedMesh>
         </group>
       )}
 
-      {/* Multi-Limb Sculpted Broadleaf Oaks + Lacy Alpha-Cutout Leaf Silhouettes */}
+      {/* Multi-Limb Sculpted Broadleaf Oaks + 3 Organic Canopy Clusters & Botanical Sprays */}
       {placements.oaks.length > 0 && (
         <group>
-          <instancedMesh ref={oakRootRef} args={[null, null, placements.oaks.length]} receiveShadow>
+          <instancedMesh
+            ref={oakRootRef}
+            args={[null, null, placements.oaks.length]}
+            material={materials.barkMat}
+            receiveShadow
+          >
             <cylinderGeometry args={[0.28, 0.52, 0.72, 9]} />
-            <meshStandardMaterial map={textures.bark} roughness={0.96} />
           </instancedMesh>
-          <instancedMesh ref={oakTrunkRef} args={[null, null, placements.oaks.length]} castShadow>
+          <instancedMesh
+            ref={oakTrunkRef}
+            args={[null, null, placements.oaks.length]}
+            material={materials.barkMat}
+            castShadow
+          >
             <cylinderGeometry args={[0.16, 0.3, 3.1, 9]} />
-            <meshStandardMaterial map={textures.bark} roughness={0.93} />
           </instancedMesh>
-          <instancedMesh ref={oakBranchLRef} args={[null, null, placements.oaks.length]} castShadow>
+          <instancedMesh
+            ref={oakBranchLRef}
+            args={[null, null, placements.oaks.length]}
+            material={materials.barkMat}
+            castShadow
+          >
             <cylinderGeometry args={[0.07, 0.14, 1.8, 7]} />
-            <meshStandardMaterial map={textures.bark} roughness={0.93} />
           </instancedMesh>
-          <instancedMesh ref={oakBranchRRef} args={[null, null, placements.oaks.length]} castShadow>
+          <instancedMesh
+            ref={oakBranchRRef}
+            args={[null, null, placements.oaks.length]}
+            material={materials.barkMat}
+            castShadow
+          >
             <cylinderGeometry args={[0.07, 0.14, 1.8, 7]} />
-            <meshStandardMaterial map={textures.bark} roughness={0.93} />
           </instancedMesh>
           <instancedMesh
             ref={oakCrownLowRef}
             args={[geos.oakCanopy, null, placements.oaks.length]}
+            material={materials.oakCanopyMat}
             castShadow
             receiveShadow
-          >
-            <meshStandardMaterial map={textures.canopy} roughness={0.86} />
-          </instancedMesh>
+          />
           <instancedMesh
             ref={oakCrownTopRef}
             args={[geos.oakCanopy, null, placements.oaks.length]}
+            material={materials.oakCanopyMat}
             castShadow
             receiveShadow
+          />
+          <instancedMesh
+            ref={oakCrownSideRef}
+            args={[geos.oakCanopy, null, placements.oaks.length]}
+            material={materials.oakCanopyMat}
+            castShadow
+            receiveShadow
+          />
+          <instancedMesh
+            ref={oakSprayARef}
+            args={[null, null, placements.oaks.length]}
+            material={materials.oakSprayMat}
           >
-            <meshStandardMaterial map={textures.canopy} roughness={0.84} />
-          </instancedMesh>
-          <instancedMesh ref={oakSprayARef} args={[null, null, placements.oaks.length]}>
             <planeGeometry args={[1, 1]} />
-            <meshStandardMaterial
-              map={textures.canopy}
-              alphaTest={0.48}
-              side={THREE.DoubleSide}
-              roughness={0.88}
-            />
           </instancedMesh>
-          <instancedMesh ref={oakSprayBRef} args={[null, null, placements.oaks.length]}>
+          <instancedMesh
+            ref={oakSprayBRef}
+            args={[null, null, placements.oaks.length]}
+            material={materials.oakSprayMat}
+          >
             <planeGeometry args={[1, 1]} />
-            <meshStandardMaterial
-              map={textures.canopy}
-              alphaTest={0.48}
-              side={THREE.DoubleSide}
-              roughness={0.88}
-            />
           </instancedMesh>
         </group>
       )}
 
-      {/* Natural Displaced Granite Boulders */}
+      {/* Craggy Displaced Granite Boulders with Bump Maps & Snow Caps */}
       {placements.boulders.length > 0 && (
         <instancedMesh
           ref={boulderRef}
           args={[geos.boulder, null, placements.boulders.length]}
+          material={materials.rockMat}
           castShadow
           receiveShadow
+        />
+      )}
+
+      {/* Meadow Grass & Wildflower Tufts */}
+      {placements.tufts.length > 0 && (
+        <instancedMesh
+          ref={tuftRef}
+          args={[null, null, placements.tufts.length]}
+          material={materials.tuftMat}
+          receiveShadow
         >
-          <meshStandardMaterial map={textures.rock} roughness={0.92} metalness={0.04} />
+          <dodecahedronGeometry args={[0.26, 0]} />
         </instancedMesh>
       )}
 
-      {/* Architectural Cobra-Head Highway Streetlights + Evening Road Glow Pools */}
-      <instancedMesh ref={lampBaseRef} args={[null, null, placements.lamps.length]} receiveShadow castShadow>
+      {/* Cobra-Head Highway Streetlights with Snow-Capped Hoods & Evening Road Glow Pools */}
+      <instancedMesh
+        ref={lampBaseRef}
+        args={[null, null, placements.lamps.length]}
+        material={materials.lampBaseMat}
+        receiveShadow
+        castShadow
+      >
         <cylinderGeometry args={[0.24, 0.3, 0.5, 8]} />
-        <meshStandardMaterial color="#94a3b8" roughness={0.85} />
       </instancedMesh>
       <instancedMesh ref={lampPoleRef} args={[null, null, placements.lamps.length]} castShadow>
         <cylinderGeometry args={[0.065, 0.125, 6.2, 10]} />
@@ -505,9 +748,13 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       <instancedMesh ref={lampArmRef} args={[geos.lampArm, null, placements.lamps.length]} castShadow>
         <meshStandardMaterial color="#27313d" metalness={0.82} roughness={0.28} />
       </instancedMesh>
-      <instancedMesh ref={lampHousingRef} args={[null, null, placements.lamps.length]} castShadow>
+      <instancedMesh
+        ref={lampHousingRef}
+        args={[null, null, placements.lamps.length]}
+        material={materials.lampHousingMat}
+        castShadow
+      >
         <boxGeometry args={[0.92, 0.14, 0.42]} />
-        <meshStandardMaterial color="#1e293b" metalness={0.78} roughness={0.25} />
       </instancedMesh>
       <instancedMesh ref={lampBulbRef} args={[null, null, placements.lamps.length]}>
         <boxGeometry args={[0.72, 0.06, 0.32]} />
@@ -515,7 +762,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
           ref={lampBulbMatRef}
           color="#fef3c7"
           emissive="#fbbf24"
-          emissiveIntensity={0.65}
+          emissiveIntensity={0.45}
           roughness={0.18}
         />
       </instancedMesh>
@@ -525,7 +772,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
           ref={lampPoolMatRef}
           map={textures.lampPool}
           transparent
-          opacity={0.08}
+          opacity={0.04}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
         />
@@ -536,6 +783,20 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
         <boxGeometry args={[0.16, 0.045, 0.24]} />
         <meshStandardMaterial color="#fde68a" emissive="#f59e0b" emissiveIntensity={1.0} />
       </instancedMesh>
+
+      {/* Scenic Parkway Reflective Delineator Guideposts */}
+      {placements.guidePosts.length > 0 && (
+        <>
+          <instancedMesh ref={guidePostRef} args={[null, null, placements.guidePosts.length]} castShadow>
+            <boxGeometry args={[0.11, 0.85, 0.05]} />
+            <meshStandardMaterial color="#e2e8f0" roughness={0.62} />
+          </instancedMesh>
+          <instancedMesh ref={guideReflectorRef} args={[null, null, placements.guidePosts.length]}>
+            <boxGeometry args={[0.09, 0.14, 0.065]} />
+            <meshStandardMaterial color="#fbbf24" emissive="#f59e0b" emissiveIntensity={1.1} />
+          </instancedMesh>
+        </>
+      )}
     </group>
   );
 }

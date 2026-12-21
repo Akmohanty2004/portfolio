@@ -305,28 +305,43 @@ export function UniverseCanvas({
         <Canvas
           shadows
           dpr={[1, 2]}
-          camera={{ fov: 48, near: 0.1, far: 700, position: [0, 2.25, 8.8] }}
+          camera={{ fov: 48, near: 0.1, far: 1200, position: [0, 2.25, 8.8] }}
           gl={{
             antialias: true,
             powerPreference: "high-performance",
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.05,
+            toneMappingExposure: 1.04,
           }}
         >
-          <Environment resolution={256}>
+          <Environment resolution={256} frames={1}>
             <Lightformer
               form="rect"
-              intensity={1.7}
+              intensity={1.9}
               color="#e0f2fe"
-              position={[0, 10, 8]}
-              scale={[20, 8, 1]}
+              position={[0, 14, 10]}
+              scale={[28, 12, 1]}
+            />
+            <Lightformer
+              form="rect"
+              intensity={1.5}
+              color="#fff7ed"
+              position={[16, 8, -12]}
+              scale={[24, 10, 1]}
             />
             <Lightformer
               form="ring"
-              intensity={1.3}
+              intensity={1.4}
               color="#a5b4fc"
-              position={[-10, 4, -8]}
-              scale={10}
+              position={[-12, 6, -10]}
+              scale={14}
+            />
+            <Lightformer
+              form="rect"
+              intensity={0.75}
+              color="#8e97a3"
+              position={[0, -6, 0]}
+              rotation={[-Math.PI / 2, 0, 0]}
+              scale={[38, 38, 1]}
             />
           </Environment>
 

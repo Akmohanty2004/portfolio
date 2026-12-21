@@ -1,7 +1,8 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { PROJECTS } from "../../constants/portfolioData";
+import { createStuccoPbrMaps } from "./driving/drivingTextures";
 
 function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -594,6 +595,15 @@ export function ProjectsExhibition3D({
     () => PROJECTS.map((p, idx) => createProjectMonitorTexture(p, idx)),
     []
   );
+  const stoneMaps = useMemo(() => createStuccoPbrMaps("#e5e2db", 2), []);
+
+  useEffect(() => {
+    return () => {
+      screenTextures.forEach((t) => t.dispose());
+      stoneMaps.map.dispose();
+      stoneMaps.bumpMap.dispose();
+    };
+  }, [screenTextures, stoneMaps]);
 
   const count = PROJECTS.length;
   const radius = size.width < 640 ? 2.45 : 3.25;
@@ -728,18 +738,22 @@ export function ProjectsExhibition3D({
         <cylinderGeometry args={[3.7, 4.05, 0.24, 56]} />
         <meshStandardMaterial
           ref={daisBaseMatRef}
+          bumpMap={stoneMaps.bumpMap}
+          bumpScale={0.03}
           color="#091128"
-          metalness={0.75}
-          roughness={0.28}
+          metalness={0.62}
+          roughness={0.36}
         />
       </mesh>
       <mesh position={[0, 0.28, 0]}>
         <cylinderGeometry args={[2.6, 2.85, 0.1, 56]} />
         <meshStandardMaterial
           ref={daisTopMatRef}
+          bumpMap={stoneMaps.bumpMap}
+          bumpScale={0.025}
           color="#0f172a"
-          metalness={0.45}
-          roughness={0.35}
+          metalness={0.42}
+          roughness={0.38}
         />
       </mesh>
 
@@ -817,13 +831,13 @@ export function ProjectsExhibition3D({
               />
             </mesh>
 
-            {/* Glowing Hover/Active Accent Frame (visible from both Front & Back) */}
+            {/* Refined Anodized Kiosk Accent Frame (visible from Front & Back) */}
             <mesh userData={{ projectIdx: idx }} position={[0, 0, 0]}>
-              <boxGeometry args={[2.58, 1.68, 0.05]} />
+              <boxGeometry args={[2.56, 1.66, 0.05]} />
               <meshBasicMaterial
                 color={project.color}
                 transparent
-                opacity={isHovered ? 1 : isActive ? 0.92 : 0.48}
+                opacity={isHovered ? 0.96 : isActive ? 0.8 : 0.36}
               />
             </mesh>
 

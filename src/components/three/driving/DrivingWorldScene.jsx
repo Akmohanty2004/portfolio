@@ -11,6 +11,7 @@ import {
   distanceToRoad,
   resolveWorldCollisions,
   sampleOpenWorldTerrainY,
+  sampleVehicleGroundY,
 } from "../../../constants/drivingWorldData";
 import { SportsCar3D } from "./SportsCar3D";
 import { DriverAvatar3D } from "./DriverAvatar3D";
@@ -20,14 +21,15 @@ import { DestinationDistricts } from "./DestinationDistricts";
 import { HomeGarage3D } from "./HomeGarage3D";
 import { WeatherEffects3D } from "./WeatherEffects3D";
 import { WorldLivingLife3D } from "./WorldLivingLife3D";
+import { SEASON_UNIFORMS, resetSeasonUniforms } from "./seasonalMaterial";
 
 const SEASON_CYCLE = ["spring", "summer", "rain", "winter"];
 
 const SEASON_LIGHT_CONFIG = {
-  spring: { sun: new THREE.Color("#fff7e6"), sunInt: 2.65, hemi: new THREE.Color("#bae6fd"), hemiInt: 1.05 },
-  summer: { sun: new THREE.Color("#fed7aa"), sunInt: 2.45, hemi: new THREE.Color("#fde68a"), hemiInt: 0.96 },
-  rain: { sun: new THREE.Color("#cbd5e1"), sunInt: 1.65, hemi: new THREE.Color("#94a3b8"), hemiInt: 0.94 },
-  winter: { sun: new THREE.Color("#f1f5f9"), sunInt: 2.15, hemi: new THREE.Color("#e0f2fe"), hemiInt: 1.0 },
+  spring: { sun: new THREE.Color("#fff5e0"), sunInt: 2.55, hemi: new THREE.Color("#b8def7"), hemiInt: 0.95 },
+  summer: { sun: new THREE.Color("#ffd9ad"), sunInt: 2.35, hemi: new THREE.Color("#f5dca8"), hemiInt: 0.88 },
+  rain: { sun: new THREE.Color("#b8c4d4"), sunInt: 1.45, hemi: new THREE.Color("#8899ad"), hemiInt: 0.88 },
+  winter: { sun: new THREE.Color("#e8eff8"), sunInt: 1.95, hemi: new THREE.Color("#d0e0f0"), hemiInt: 1.05 },
 };
 
 class SceneErrorBoundary extends Component {
@@ -121,7 +123,6 @@ function SimulationController({
   gameComplete,
   collectedKeys,
   garageUnlocked,
-  nearHomeGarage,
   keysRef,
   dragOrbitRef,
   audioEngine,
@@ -144,8 +145,18 @@ function SimulationController({
   const avatarRef = useRef(null);
 
   const timeOfDayRef = useRef(0.18);
-  const seasonStateRef = useRef({ from: "spring", to: "spring", blend: 0, rain: 0, snow: 0, activeKey: "spring" });
+  const seasonStateRef = useRef({
+    from: "spring",
+    to: "spring",
+    blend: 0,
+    rain: 0,
+    snow: 0,
+    summer: 0,
+    activeKey: "spring",
+  });
   const focusPosRef = useRef(new THREE.Vector3(...START_SPAWN.carArrivalPos));
+
+  useEffect(() => () => resetSeasonUniforms(), []);
 
   const carPhys = useRef({
     x: START_SPAWN.carStartPos[0],
@@ -205,6 +216,7 @@ function SimulationController({
   const garageOpenProgressRef = useRef(0);
   const nearHomeRef = useRef(false);
   const homeParkFiredRef = useRef(false);
+  const lastCollisionRef = useRef(false);
 
   const destRoadEntryIndices = useMemo(
     () =>
@@ -220,6 +232,7 @@ function SimulationController({
   useEffect(() => {
     autoTourParkedRef.current = null;
     autoTourBackTimeRef.current = 0;
+    lastCollisionRef.current = false;
     const roadDist = distanceToRoad(carPhys.current.x, carPhys.current.z).dist;
     autoTourStageRef.current = roadDist > 6.5 ? "back_out" : "drive_road";
   }, [autoTourTargetIdx, autoTourActive]);
@@ -256,10 +269,16 @@ function SimulationController({
       const dx = walkerPhys.current.x - c.x;
       const dz = walkerPhys.current.z - c.z;
       if (Math.hypot(dx, dz) > 9.0) {
+        const safeWalkUp = resolveWorldCollisions(
+          c.x + sideX * 4.5 - Math.sin(c.yaw) * 1.0,
+          c.z + sideZ * 4.5 - Math.cos(c.yaw) * 1.0,
+          0.8,
+          garageUnlockedRef.current
+        );
         reboardStartRef.current = {
-          x: c.x + sideX * 5.2 - Math.sin(c.yaw) * 1.1,
-          z: c.z + sideZ * 5.2 - Math.cos(c.yaw) * 1.1,
-          yaw: Math.atan2(-sideX, -sideZ),
+          x: safeWalkUp.x,
+          z: safeWalkUp.z,
+          yaw: Math.atan2(c.x - safeWalkUp.x, c.z - safeWalkUp.z),
         };
         walkerPhys.current.x = reboardStartRef.current.x;
         walkerPhys.current.z = reboardStartRef.current.z;
@@ -307,7 +326,7 @@ function SimulationController({
       resetCar: () => {
         carPhys.current.x = START_SPAWN.carArrivalPos[0];
         carPhys.current.z = START_SPAWN.carArrivalPos[2];
-        carPhys.current.y = sampleOpenWorldTerrainY(
+        carPhys.current.y = sampleVehicleGroundY(
           START_SPAWN.carArrivalPos[0],
           START_SPAWN.carArrivalPos[2]
         );
@@ -329,7 +348,7 @@ function SimulationController({
         );
         carPhys.current.x = targetX;
         carPhys.current.z = targetZ;
-        carPhys.current.y = sampleOpenWorldTerrainY(targetX, targetZ);
+        carPhys.current.y = sampleVehicleGroundY(targetX, targetZ);
         carPhys.current.yaw = yawToBldg;
         carPhys.current.speed = 0;
         carPhys.current.steer = 0;
@@ -347,7 +366,7 @@ function SimulationController({
         const yawToGarage = Math.PI;
         carPhys.current.x = targetX;
         carPhys.current.z = targetZ;
-        carPhys.current.y = sampleOpenWorldTerrainY(targetX, targetZ);
+        carPhys.current.y = sampleVehicleGroundY(targetX, targetZ);
         carPhys.current.yaw = yawToGarage;
         carPhys.current.speed = 0;
         carPhys.current.steer = 0;
@@ -364,7 +383,7 @@ function SimulationController({
         const parkZ = HOME_GARAGE.garageParkPos[2];
         carPhys.current.x = parkX;
         carPhys.current.z = parkZ;
-        carPhys.current.y = sampleOpenWorldTerrainY(parkX, parkZ);
+        carPhys.current.y = sampleVehicleGroundY(parkX, parkZ);
         carPhys.current.yaw = Math.PI;
         carPhys.current.speed = 0;
         carPhys.current.steer = 0;
@@ -390,7 +409,7 @@ function SimulationController({
     // 1. Update Season Cycle (Spring Sun -> Golden Summer -> Monsoon Rain -> Winter Snow)
     const st = seasonStateRef.current;
     if (seasonMode === "auto") {
-      const cyclePos = (t / 16) % SEASON_CYCLE.length;
+      const cyclePos = (t / 26) % SEASON_CYCLE.length;
       const idxA = Math.floor(cyclePos) % SEASON_CYCLE.length;
       const idxB = (idxA + 1) % SEASON_CYCLE.length;
       const frac = cyclePos - Math.floor(cyclePos);
@@ -403,7 +422,7 @@ function SimulationController({
     } else {
       st.from = st.activeKey || seasonMode;
       st.to = seasonMode;
-      st.blend = THREE.MathUtils.lerp(st.blend, 1, 1 - Math.exp(-2.2 * dt));
+      st.blend = THREE.MathUtils.lerp(st.blend, 1, 1 - Math.exp(-2.4 * dt));
       if (st.blend > 0.98) {
         st.from = seasonMode;
         st.blend = 0;
@@ -412,8 +431,16 @@ function SimulationController({
     }
     const targetRain = (st.from === "rain" ? 1 - st.blend : 0) + (st.to === "rain" ? st.blend : 0);
     const targetSnow = (st.from === "winter" ? 1 - st.blend : 0) + (st.to === "winter" ? st.blend : 0);
-    st.rain = THREE.MathUtils.lerp(st.rain, targetRain, 1 - Math.exp(-3 * dt));
-    st.snow = THREE.MathUtils.lerp(st.snow, targetSnow, 1 - Math.exp(-3 * dt));
+    const targetSummer = (st.from === "summer" ? 1 - st.blend : 0) + (st.to === "summer" ? st.blend : 0);
+    st.rain = THREE.MathUtils.lerp(st.rain, targetRain, 1 - Math.exp(-2.6 * dt));
+    st.snow = THREE.MathUtils.lerp(st.snow, targetSnow, 1 - Math.exp(-2.2 * dt));
+    st.summer = THREE.MathUtils.lerp(st.summer, targetSummer, 1 - Math.exp(-2.2 * dt));
+
+    // Sync shared GPU seasonal uniforms once per frame (updates terrain, road, foliage, roofs, rocks & car!)
+    SEASON_UNIFORMS.uSnow.value = st.snow;
+    SEASON_UNIFORMS.uRain.value = st.rain;
+    SEASON_UNIFORMS.uSummer.value = st.summer;
+    SEASON_UNIFORMS.uTime.value = t;
 
     timeOfDayRef.current = THREE.MathUtils.lerp(
       timeOfDayRef.current,
@@ -752,6 +779,7 @@ function SimulationController({
 
             if (
               curRoad.dist <= 5.8 ||
+              (autoTourBackTimeRef.current > 0.25 && lastCollisionRef.current) ||
               (autoTourBackTimeRef.current > 0.5 && fwdDotRoad >= -0.35) ||
               autoTourBackTimeRef.current > 1.85
             ) {
@@ -771,8 +799,12 @@ function SimulationController({
                   : 0;
             }
           } else {
-            // Promote to "pull_in" when reaching the highway turnout / home driveway entrance
-            if (autoTourStageRef.current === "drive_road" && (stepsAhead <= 5 || distToStop < 26)) {
+            // Promote to "pull_in" when reaching (or just past) the highway turnout / home driveway entrance
+            const justPassedEntry = stepsAhead > sampleCount - 8;
+            if (
+              autoTourStageRef.current === "drive_road" &&
+              (stepsAhead <= 5 || justPassedEntry || distToStop < 26)
+            ) {
               autoTourStageRef.current = "pull_in";
             }
 
@@ -806,6 +838,10 @@ function SimulationController({
               } else if (pullingIn) {
                 aimX = stopPos[0];
                 aimZ = stopPos[2];
+              } else if (curRoad.dist > 8.0) {
+                // Exit plaza cleanly onto nearest asphalt sample before merging into traffic lane
+                aimX = ROAD_SAMPLES[curRoad.idx].x;
+                aimZ = ROAD_SAMPLES[curRoad.idx].z;
               } else {
                 const lookIdx = (curRoad.idx + 4) % sampleCount;
                 aimX = ROAD_SAMPLES[lookIdx].x;
@@ -923,6 +959,7 @@ function SimulationController({
       const rawNextX = c.x + fwdX * c.speed * dt;
       const rawNextZ = c.z + fwdZ * c.speed * dt;
       const resolved = resolveWorldCollisions(rawNextX, rawNextZ, 2.05, garageUnlocked);
+      lastCollisionRef.current = resolved.collided;
       c.x = resolved.x;
       c.z = resolved.z;
       if (resolved.collided) {
@@ -933,10 +970,8 @@ function SimulationController({
       }
 
       // Ground terrain elevation (plus pavement slab thickness on flat roads/plazas so tires never sink) & slope alignment
-      const baseGroundY = sampleOpenWorldTerrainY(c.x, c.z);
+      c.y = sampleVehicleGroundY(c.x, c.z);
       const roadMetric = distanceToRoad(c.x, c.z);
-      const pavementLift = baseGroundY > -0.05 && baseGroundY < 0.14 ? 0.048 : 0;
-      c.y = baseGroundY + pavementLift;
       const yF = sampleOpenWorldTerrainY(c.x + fwdX * 1.6, c.z + fwdZ * 1.6);
       const yB = sampleOpenWorldTerrainY(c.x - fwdX * 1.6, c.z - fwdZ * 1.6);
       const slopePitch = Math.atan2(yB - yF, 3.2);
@@ -1123,12 +1158,13 @@ function SimulationController({
 
   return (
     <>
-      <Environment resolution={128} frames={1}>
-        <Lightformer form="rect" intensity={2.6} color="#fff7ed" position={[15, 24, -12]} scale={[36, 12, 1]} />
-        <Lightformer form="rect" intensity={2.0} color="#bae6fd" position={[-25, 16, 20]} scale={[30, 10, 1]} />
-        <Lightformer form="rect" intensity={1.3} color="#fed7aa" position={[0, 5, -32]} scale={[48, 6, 1]} />
-        <Lightformer form="ring" intensity={1.3} color="#fef3c7" position={[0, 32, 0]} scale={[20, 20, 1]} />
-        <Lightformer form="rect" intensity={0.75} color="#3a5f36" position={[0, -6, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[44, 44, 1]} />
+      <Environment resolution={256} frames={1}>
+        <Lightformer form="rect" intensity={2.5} color="#fff7ed" position={[18, 28, -16]} scale={[42, 16, 1]} />
+        <Lightformer form="rect" intensity={2.1} color="#c5e3f8" position={[-28, 18, 22]} scale={[36, 12, 1]} />
+        <Lightformer form="rect" intensity={1.4} color="#fde6be" position={[0, 6, -34]} scale={[54, 8, 1]} />
+        <Lightformer form="rect" intensity={1.1} color="#dbeafe" position={[30, 12, 16]} scale={[32, 10, 1]} />
+        <Lightformer form="ring" intensity={1.4} color="#fef3c7" position={[0, 34, 0]} scale={[22, 22, 1]} />
+        <Lightformer form="rect" intensity={0.85} color="#8e97a3" position={[0, -6, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[48, 48, 1]} />
       </Environment>
 
       <DynamicSunLighting
@@ -1141,6 +1177,7 @@ function SimulationController({
       <WeatherEffects3D
         seasonStateRef={seasonStateRef}
         focusPosRef={focusPosRef}
+        carPhysRef={carPhys}
         graphicsQuality={graphicsQuality}
       />
       <InstancedWorldProps
@@ -1148,7 +1185,7 @@ function SimulationController({
         seasonStateRef={seasonStateRef}
         graphicsQuality={graphicsQuality}
       />
-      <WorldLivingLife3D />
+      <WorldLivingLife3D seasonStateRef={seasonStateRef} />
       <DestinationDistricts
         activeDestId={activeDestId}
         activeSkill={activeSkill}
@@ -1165,7 +1202,6 @@ function SimulationController({
       <HomeGarage3D
         collectedKeys={collectedKeys}
         garageOpenProgressRef={garageOpenProgressRef}
-        nearHomeGarage={nearHomeGarage}
       />
       <SportsCar3D carRef={carRef} telemetryRef={telemetryRef} timeOfDayRef={timeOfDayRef} />
       <DriverAvatar3D avatarRef={avatarRef} animStateRef={avatarAnimRef} />
@@ -1242,7 +1278,6 @@ export const DrivingWorldScene = memo(function DrivingWorldScene({
   gameComplete,
   collectedKeys,
   garageUnlocked,
-  nearHomeGarage,
   keysRef,
   audioEngine,
   actionRef,
@@ -1339,11 +1374,11 @@ export const DrivingWorldScene = memo(function DrivingWorldScene({
         <Canvas
           shadows={graphicsQuality !== "low"}
           dpr={dprSetting}
-          camera={{ position: [-6, 3.2, -133], fov: 56, near: 0.15, far: 520 }}
+          camera={{ position: [-6, 3.2, -133], fov: 56, near: 0.15, far: 1200 }}
           gl={{
             antialias: graphicsQuality !== "low",
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.15,
+            toneMappingExposure: 1.06,
             powerPreference: "high-performance",
           }}
         >
@@ -1362,7 +1397,6 @@ export const DrivingWorldScene = memo(function DrivingWorldScene({
               gameComplete={gameComplete}
               collectedKeys={collectedKeys}
               garageUnlocked={garageUnlocked}
-              nearHomeGarage={nearHomeGarage}
               keysRef={keysRef}
               dragOrbitRef={dragOrbitRef}
               audioEngine={audioEngine}

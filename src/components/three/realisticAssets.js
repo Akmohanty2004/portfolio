@@ -435,3 +435,174 @@ export function createPathwayTexture(isDay = false) {
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
+
+/**
+ * Photorealistic cratered lunar surface diffuse + relief bump map for Night Mode Moon.
+ */
+export function createMoonPbrMaps() {
+  const W = 512;
+  const H = 256;
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext("2d");
+
+  const b = document.createElement("canvas");
+  b.width = W;
+  b.height = H;
+  const bCtx = b.getContext("2d");
+
+  ctx.fillStyle = "#cfd5dd";
+  ctx.fillRect(0, 0, W, H);
+  bCtx.fillStyle = "#888888";
+  bCtx.fillRect(0, 0, W, H);
+
+  // Dark basaltic lunar maria basins
+  for (let i = 0; i < 16; i++) {
+    const mx = seeded(i * 7 + 1) * W;
+    const my = 32 + seeded(i * 7 + 2) * (H - 64);
+    const rx = 28 + seeded(i * 7 + 3) * 74;
+    const ry = rx * (0.55 + seeded(i * 7 + 4) * 0.4);
+    const g = ctx.createRadialGradient(mx, my, 4, mx, my, rx);
+    g.addColorStop(0, "rgba(108, 116, 128, 0.72)");
+    g.addColorStop(0.6, "rgba(128, 136, 148, 0.42)");
+    g.addColorStop(1, "rgba(207, 213, 221, 0)");
+    ctx.save();
+    ctx.translate(mx, my);
+    ctx.scale(1, ry / rx);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Impact craters with bright rim highlights and recessed bowls
+  for (let i = 0; i < 95; i++) {
+    const cx = seeded(i * 11 + 5) * W;
+    const cy = 18 + seeded(i * 11 + 6) * (H - 36);
+    const r = 2.5 + seeded(i * 11 + 7) * 14;
+    ctx.strokeStyle = "rgba(245, 248, 252, 0.52)";
+    ctx.lineWidth = Math.max(1, r * 0.16);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = "rgba(86, 94, 108, 0.36)";
+    ctx.beginPath();
+    ctx.arc(cx + r * 0.12, cy + r * 0.08, r * 0.78, 0, Math.PI * 2);
+    ctx.fill();
+
+    bCtx.strokeStyle = "rgba(230,230,230,0.65)";
+    bCtx.lineWidth = Math.max(1, r * 0.18);
+    bCtx.beginPath();
+    bCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    bCtx.stroke();
+    bCtx.fillStyle = "rgba(38,38,38,0.55)";
+    bCtx.beginPath();
+    bCtx.arc(cx, cy, r * 0.76, 0, Math.PI * 2);
+    bCtx.fill();
+  }
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bumpMap = new THREE.CanvasTexture(b);
+  return { map, bumpMap };
+}
+
+/**
+ * Architectural PBR walkway diffuse + bump maps:
+ * - Day Mode: warm sunlit natural sandstone cobblestone promenade
+ * - Night Mode: sleek wet dark basalt slate slabs with subtle recessed joints
+ */
+export function createPromenadePbrMaps(isDay = false) {
+  const S = 512;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext("2d");
+
+  const b = document.createElement("canvas");
+  b.width = S;
+  b.height = S;
+  const bCtx = b.getContext("2d");
+
+  ctx.fillStyle = isDay ? "#6f685c" : "#070c17";
+  ctx.fillRect(0, 0, S, S);
+  bCtx.fillStyle = "#484848";
+  bCtx.fillRect(0, 0, S, S);
+
+  const rowH = isDay ? 32 : 64;
+  const colW = isDay ? 48 : 64;
+  for (let row = 0; row < S / rowH; row++) {
+    const off = row % 2 === 1 ? colW * 0.5 : 0;
+    for (let col = -1; col <= S / colW; col++) {
+      const x = col * colW + off;
+      const y = row * rowH;
+      const tone = seeded(row * 29 + col * 19 + (isDay ? 7 : 3));
+      if (isDay) {
+        const base = 138 + Math.floor(tone * 38);
+        ctx.fillStyle = `rgb(${base + 12},${base + 4},${base - 10})`;
+      } else {
+        const base = 18 + Math.floor(tone * 18);
+        ctx.fillStyle = `rgb(${base},${base + 7},${base + 19})`;
+      }
+      ctx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+      ctx.fillStyle = isDay ? "rgba(255,250,235,0.12)" : "rgba(125,211,252,0.06)";
+      ctx.fillRect(x + 2, y + 2, colW - 4, 3);
+      bCtx.fillStyle = `rgb(${Math.floor(175 + tone * 45)},${Math.floor(175 + tone * 45)},${Math.floor(175 + tone * 45)})`;
+      bCtx.fillRect(x + 2, y + 2, colW - 4, rowH - 4);
+    }
+  }
+
+  for (let i = 0; i < 2400; i++) {
+    const gx = seeded(i * 3 + 11) * S;
+    const gy = seeded(i * 3 + 13) * S;
+    ctx.fillStyle = seeded(i * 5) > 0.5 ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.09)";
+    ctx.fillRect(gx, gy, 1.5, 1.5);
+  }
+
+  // Subtle guiding center strip
+  ctx.fillStyle = isDay ? "rgba(255,248,230,0.22)" : "rgba(56,189,248,0.24)";
+  ctx.fillRect(253, 30, 6, 175);
+  ctx.fillRect(253, 286, 6, 175);
+
+  const map = new THREE.CanvasTexture(c);
+  map.wrapS = THREE.ClampToEdgeWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(1, 28);
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.anisotropy = 12;
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const bumpMap = new THREE.CanvasTexture(b);
+  bumpMap.wrapS = THREE.ClampToEdgeWrapping;
+  bumpMap.wrapT = THREE.RepeatWrapping;
+  bumpMap.repeat.set(1, 28);
+  bumpMap.minFilter = THREE.LinearMipmapLinearFilter;
+  bumpMap.anisotropy = 8;
+
+  return { map, bumpMap };
+}
+
+/**
+ * Soft bioluminescent golden-cyan firefly / floating stardust bokeh sprite texture.
+ */
+export function createFireflyTexture() {
+  const S = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext("2d");
+  const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.28, "rgba(186,230,253,0.75)");
+  g.addColorStop(0.65, "rgba(56,189,248,0.2)");
+  g.addColorStop(1, "rgba(56,189,248,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

@@ -46,6 +46,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
   const [nearbyDest, setNearbyDest] = useState(null);
   const [sidePanelDismissed, setSidePanelDismissed] = useState(false);
   const [panelProjectIdx, setPanelProjectIdx] = useState(0);
+  const [panelOpenSeq, setPanelOpenSeq] = useState(0);
   const [activeSkill, setActiveSkill] = useState(null);
   const [collectedKeys, setCollectedKeys] = useState([]);
   const [nearHomeGarage, setNearHomeGarage] = useState(false);
@@ -69,7 +70,13 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
     handbrake: false,
   });
   const actionRef = useRef(null);
+  const pausedRef = useRef(paused);
   const audioEngine = useMemo(() => new DrivingAudioEngine(), []);
+
+  useEffect(() => {
+    pausedRef.current = paused;
+    audioEngine.setPaused(paused || (typeof document !== "undefined" && document.hidden));
+  }, [paused, audioEngine]);
 
   useEffect(() => {
     const prevOverflow = document.body.style.overflow;
@@ -123,6 +130,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
 
   const handleStartAutoTour = useCallback(
     (fromBeginning = false) => {
+      if (experiencePhase === "exiting" || experiencePhase === "reboarding") return;
       audioEngine.resume();
       setSidePanelDismissed(false);
       setGameComplete(false);
@@ -150,7 +158,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
         return prev;
       });
     },
-    [audioEngine, collectedKeys]
+    [audioEngine, collectedKeys, experiencePhase]
   );
 
   const handleStopAutoTour = useCallback(() => {
@@ -199,6 +207,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
     if (!dest) return;
     setNearbyDest(dest);
     setPanelProjectIdx(projectIdx);
+    setPanelOpenSeq((seq) => seq + 1);
     setSidePanelDismissed(false);
   }, []);
 
@@ -354,21 +363,41 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
         right: false,
         handbrake: false,
       };
+      audioEngine.setPaused(true);
+    };
+
+    const onFocus = () => {
+      if (!pausedRef.current && !document.hidden) {
+        audioEngine.setPaused(false);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        onBlur();
+      } else if (!pausedRef.current) {
+        audioEngine.setPaused(false);
+      }
     };
 
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [
     experiencePhase,
     nearbyDest,
     autoTourActive,
     gameComplete,
+    audioEngine,
     handleCycleCamera,
     handleToggleVehicle,
     handleSitInside,
@@ -386,22 +415,27 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
     [autoTourActive]
   );
 
-  const handleTeleport = useCallback((destId) => {
-    setAutoTourActive(false);
-    setAutoTourPausedAtStop(false);
-    setGameComplete(false);
-    const found = WORLD_DESTINATIONS.find((d) => d.id === destId);
-    if (found) {
-      setNearbyDest(found);
-      setSidePanelDismissed(false);
-    }
-    actionRef.current?.teleportTo(destId);
-    setExperiencePhase((prev) =>
-      prev === "welcome" || prev === "boarding" || prev === "cockpit_ready" ? "driving" : prev
-    );
-  }, []);
+  const handleTeleport = useCallback(
+    (destId) => {
+      if (experiencePhase === "exiting" || experiencePhase === "reboarding") return;
+      setAutoTourActive(false);
+      setAutoTourPausedAtStop(false);
+      setGameComplete(false);
+      const found = WORLD_DESTINATIONS.find((d) => d.id === destId);
+      if (found) {
+        setNearbyDest(found);
+        setSidePanelDismissed(false);
+      }
+      actionRef.current?.teleportTo(destId);
+      setExperiencePhase((prev) =>
+        prev === "welcome" || prev === "boarding" || prev === "cockpit_ready" ? "driving" : prev
+      );
+    },
+    [experiencePhase]
+  );
 
   const handleTeleportHome = useCallback(() => {
+    if (experiencePhase === "exiting" || experiencePhase === "reboarding") return;
     setAutoTourActive(false);
     setAutoTourPausedAtStop(false);
     setGameComplete(false);
@@ -410,7 +444,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
     setExperiencePhase((prev) =>
       prev === "welcome" || prev === "boarding" || prev === "cockpit_ready" ? "driving" : prev
     );
-  }, []);
+  }, [experiencePhase]);
 
   const handleParkInGarage = useCallback(() => {
     if (!garageUnlocked) return;
@@ -458,7 +492,6 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
         gameComplete={gameComplete}
         collectedKeys={collectedKeys}
         garageUnlocked={garageUnlocked}
-        nearHomeGarage={nearHomeGarage}
         keysRef={keysRef}
         audioEngine={audioEngine}
         actionRef={actionRef}
@@ -544,7 +577,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
 
       {showSideCard && (
         <DestinationModal
-          key={`${nearbyDest.id}-${panelProjectIdx}`}
+          key={`${nearbyDest.id}-${panelProjectIdx}-${panelOpenSeq}`}
           destination={nearbyDest}
           initialProjectIdx={panelProjectIdx}
           autoTourState={

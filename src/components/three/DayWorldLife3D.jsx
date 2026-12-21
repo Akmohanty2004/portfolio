@@ -1,5 +1,6 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
+import * as THREE from "three";
 import { sampleDayTerrainY } from "./realisticAssets";
 
 const BENCHES = [
@@ -62,6 +63,12 @@ function ParkPerson({
         <mesh position={[0, 1.08, 0]} userData={{ isOpaqueSolid: true }} castShadow>
           <capsuleGeometry args={[0.17, 0.34, 6, 12]} />
           <meshStandardMaterial color={shirtColor} roughness={0.72} />
+        </mesh>
+
+        {/* Neck joining torso cleanly to head */}
+        <mesh position={[0, 1.35, 0]} userData={{ isOpaqueSolid: true }}>
+          <cylinderGeometry args={[0.048, 0.056, 0.1, 10]} />
+          <meshStandardMaterial color={skinColor} roughness={0.62} />
         </mesh>
 
         {/* Head & Hair */}
@@ -165,8 +172,9 @@ export function DayWorldLife3D() {
   const b2BodyRef = useRef(null);
   const b2ArmRef = useRef(null);
 
-  // Kite runner + soaring kite + sailboat + jogger refs
+  // Kite runner + soaring kite + dynamic string + sailboat + jogger refs
   const kiteRef = useRef(null);
+  const kiteLineRef = useRef(null);
   const kiteBodyRef = useRef(null);
   const boatRef = useRef(null);
   const joggerGroupRef = useRef(null);
@@ -174,6 +182,14 @@ export function DayWorldLife3D() {
   const jogRightLegRef = useRef(null);
   const jogLeftArmRef = useRef(null);
   const jogRightArmRef = useRef(null);
+
+  const kiteLineGeo = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute([0.18, 0.96, 0, 0.9, 5.4, -0.5], 3));
+    return geo;
+  }, []);
+
+  useEffect(() => () => kiteLineGeo.dispose(), [kiteLineGeo]);
 
   const ground = useMemo(
     () => ({
@@ -239,12 +255,19 @@ export function DayWorldLife3D() {
     if (b1BodyRef.current) b1BodyRef.current.position.y = swing1 * 0.22 + Math.sin(t * 3) * 0.03;
     if (b2BodyRef.current) b2BodyRef.current.position.y = swing2 * 0.22 + Math.cos(t * 3) * 0.03;
 
-    // 3. Kite Floating & Runner Looking Up
+    // 3. Kite Floating & Dynamic Tether String
     if (kiteRef.current) {
-      kiteRef.current.position.x = 0.9 + Math.sin(t * 1.1) * 0.65;
-      kiteRef.current.position.y = 5.4 + Math.cos(t * 1.6) * 0.45;
+      const kx = 0.9 + Math.sin(t * 1.1) * 0.65;
+      const ky = 5.4 + Math.cos(t * 1.6) * 0.45;
+      kiteRef.current.position.x = kx;
+      kiteRef.current.position.y = ky;
       kiteRef.current.rotation.z = -0.22 + Math.sin(t * 1.8) * 0.14;
       kiteRef.current.rotation.y = Math.cos(t * 0.9) * 0.25;
+      const lPos = kiteLineRef.current?.geometry?.attributes?.position;
+      if (lPos) {
+        lPos.setXYZ(1, kx, ky, -0.5);
+        lPos.needsUpdate = true;
+      }
     }
     if (kiteBodyRef.current) {
       kiteBodyRef.current.position.y = Math.abs(Math.sin(t * 2.8)) * 0.04;
@@ -338,14 +361,9 @@ export function DayWorldLife3D() {
           shortsColor="#1e293b"
           bodyRef={kiteBodyRef}
         />
-        <mesh
-          position={[0.45, 2.8, -0.25]}
-          rotation={[0.2, 0.1, -0.22]}
-          userData={{ isOpaqueSolid: true }}
-        >
-          <cylinderGeometry args={[0.008, 0.008, 4.4, 4]} />
-          <meshStandardMaterial color="#e2e8f0" roughness={0.6} />
-        </mesh>
+        <lineSegments ref={kiteLineRef} geometry={kiteLineGeo} userData={{ isCustomShader: true }}>
+          <lineBasicMaterial color="#e2e8f0" transparent opacity={0.62} />
+        </lineSegments>
         <group ref={kiteRef} position={[0.9, 5.4, -0.5]}>
           <mesh rotation={[0.1, 0, Math.PI / 4]} userData={{ isOpaqueSolid: true }} castShadow>
             <boxGeometry args={[0.72, 0.72, 0.04]} />
@@ -456,16 +474,20 @@ export function DayWorldLife3D() {
         <group key={idx} position={[lp.x, lp.y, lp.z]}>
           <mesh position={[0, 1.65, 0]} userData={{ isOpaqueSolid: true }} castShadow>
             <cylinderGeometry args={[0.045, 0.08, 3.3, 10]} />
-            <meshStandardMaterial color="#1e293b" metalness={0.65} roughness={0.35} />
+            <meshStandardMaterial color="#1e293b" metalness={0.68} roughness={0.32} />
           </mesh>
           <mesh position={[0, 3.38, 0]} userData={{ isOpaqueSolid: true }}>
-            <sphereGeometry args={[0.17, 12, 12]} />
+            <sphereGeometry args={[0.17, 14, 12]} />
             <meshStandardMaterial
               color="#fef9c3"
-              emissive="#fde047"
-              emissiveIntensity={0.4}
-              roughness={0.25}
+              emissive="#fbbf24"
+              emissiveIntensity={0.85}
+              roughness={0.2}
             />
+          </mesh>
+          <mesh position={[0, 3.55, 0]} userData={{ isOpaqueSolid: true }}>
+            <coneGeometry args={[0.26, 0.16, 12]} />
+            <meshStandardMaterial color="#1e293b" metalness={0.78} roughness={0.28} />
           </mesh>
         </group>
       ))}
