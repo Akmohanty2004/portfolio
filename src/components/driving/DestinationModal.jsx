@@ -80,7 +80,7 @@ export function DestinationModal({
   return (
     <aside
       aria-label={destination.chapterTitle}
-      className="pointer-events-auto fixed top-[108px] right-2.5 z-30 flex w-[min(365px,calc(100vw-20px))] flex-col overflow-hidden rounded-2xl border border-sky-400/45 bg-[#040b1c]/94 text-white shadow-2xl backdrop-blur-xl sm:top-[114px] sm:right-4 xl:top-[76px]"
+      className="pointer-events-auto fixed top-[92px] right-2.5 z-30 flex w-[min(365px,calc(100vw-20px))] flex-col overflow-hidden rounded-2xl border border-sky-400/45 bg-[#040b1c]/94 text-white shadow-2xl backdrop-blur-xl sm:top-[112px] sm:right-4 xl:top-[76px]"
     >
       {/* Compact Header Strip */}
       <div className="flex items-start justify-between gap-2 border-b border-white/10 px-3.5 py-2.5">
@@ -123,7 +123,7 @@ export function DestinationModal({
       {!collapsed && (
         <div
           onPointerDown={() => onManualInspect?.()}
-          className="max-h-[32dvh] space-y-3 overflow-y-auto px-3.5 py-3 text-xs sm:max-h-[54dvh]"
+          className="max-h-[26dvh] space-y-3 overflow-y-auto px-3.5 py-3 text-xs sm:max-h-[54dvh]"
         >
           {/* 01 ABOUT ME */}
           {destination.id === "about" && (

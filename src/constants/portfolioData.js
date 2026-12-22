@@ -220,7 +220,7 @@ export const PROJECTS = [
     ],
     artwork: nightSpiralGalaxy,
     images: [bharatfix1Img, bharatfix2Img, bharatfix3Img, bharatfix4Img],
-    liveDemo: null,
+    liveDemo: "https://waste-management-system-production-644b60c3.up.railway.app/",
     githubFrontend: null,
     githubBackend: null,
   },

@@ -39,9 +39,23 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
     return "high";
   });
 
+  const touchPrefManualRef = useRef(false);
   const [showTouchControls, setShowTouchControls] = useState(() =>
-    typeof window !== "undefined" ? window.matchMedia("(pointer: coarse)").matches : false
+    typeof window !== "undefined"
+      ? window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 1024
+      : false
   );
+
+  useEffect(() => {
+    const syncTouchMode = () => {
+      if (touchPrefManualRef.current) return;
+      setShowTouchControls(
+        window.matchMedia("(pointer: coarse)").matches || window.innerWidth < 1024
+      );
+    };
+    window.addEventListener("resize", syncTouchMode, { passive: true });
+    return () => window.removeEventListener("resize", syncTouchMode);
+  }, []);
 
   const [nearbyDest, setNearbyDest] = useState(null);
   const [sidePanelDismissed, setSidePanelDismissed] = useState(false);
@@ -557,7 +571,10 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
           setSeasonMode((cur) => SEASON_MODES[(SEASON_MODES.indexOf(cur) + 1) % SEASON_MODES.length])
         }
         onChangeGraphics={setGraphicsQuality}
-        onToggleTouchControls={() => setShowTouchControls((v) => !v)}
+        onToggleTouchControls={() => {
+          touchPrefManualRef.current = true;
+          setShowTouchControls((v) => !v);
+        }}
         onToggleAutoTour={() =>
           autoTourActive ? handleStopAutoTour() : handleStartAutoTour(false)
         }

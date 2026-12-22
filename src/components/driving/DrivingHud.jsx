@@ -137,14 +137,15 @@ export function DrivingHud({
   const showTopNav = isExploring || isTransitioning;
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-2.5 select-none sm:p-4">
+    <div className="pointer-events-none fixed inset-0 z-30 flex flex-col justify-between p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] select-none sm:p-4 sm:pb-[max(1rem,env(safe-area-inset-bottom))]">
       {/* ==================== TOP DOCK & SEASON WEATHER PILL ==================== */}
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2">
+      <div className="flex flex-col gap-1.5 sm:gap-2">
+        <div className="flex flex-nowrap items-center justify-between gap-1.5 sm:gap-2">
+          <div className="pointer-events-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <button
               onClick={onBackToPortfolio}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/80 px-3 py-1.5 text-[11px] font-bold text-white shadow-lg backdrop-blur-md transition hover:border-sky-300 hover:bg-slate-900 sm:px-3.5 sm:py-2 sm:text-xs"
+              aria-label="Back to Portfolio"
+              className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/25 bg-slate-950/80 px-2.5 py-1.5 text-[11px] font-bold text-white shadow-lg backdrop-blur-md transition hover:border-sky-300 hover:bg-slate-900 sm:px-3.5 sm:py-2 sm:text-xs"
             >
               <ArrowLeft size={14} />
               <span className="hidden sm:inline">Back to Portfolio</span>
@@ -154,14 +155,21 @@ export function DrivingHud({
               onClick={onToggleAutoTour}
               disabled={isTransitioning}
               title={autoTourActive ? "Stop Autonomous Tour" : "Auto-Drive All 7 Chapters"}
-              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-extrabold shadow-lg transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3.5 sm:py-2 sm:text-xs ${
+              className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-extrabold shadow-lg transition disabled:cursor-not-allowed disabled:opacity-50 sm:gap-1.5 sm:px-3.5 sm:py-2 sm:text-xs ${
                 autoTourActive
                   ? "bg-gradient-to-r from-amber-500 to-rose-500 text-white"
                   : "border border-emerald-400/45 bg-emerald-500/20 text-emerald-200 backdrop-blur-md hover:bg-emerald-500/35"
               }`}
             >
               {autoTourActive ? <Square size={12} /> : <Bot size={14} />}
-              <span>
+              <span className="sm:hidden">
+                {autoTourActive
+                  ? autoTourTargetIdx >= WORLD_DESTINATIONS.length
+                    ? "Home"
+                    : `Stop ${autoTourTargetIdx + 1}/7`
+                  : "Auto"}
+              </span>
+              <span className="hidden sm:inline">
                 {autoTourActive
                   ? autoTourTargetIdx >= WORLD_DESTINATIONS.length
                     ? "Driving Home 🏠"
@@ -179,7 +187,7 @@ export function DrivingHud({
                     ? "7/7 Keys Unlocked! Jump to Home Garage"
                     : `Collect all 7 Keys (${collectedKeys.length}/7) to unlock Home Garage`
                 }
-                className={`inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1.5 text-[11px] font-extrabold shadow-lg backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 sm:py-2 sm:text-xs ${
+                className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2 py-1.5 text-[10px] font-extrabold shadow-lg backdrop-blur-md transition disabled:cursor-not-allowed disabled:opacity-50 sm:px-3 sm:py-2 sm:text-xs ${
                   garageUnlocked
                     ? "border-amber-300/70 bg-amber-400 text-slate-950 hover:brightness-110"
                     : "border-amber-400/40 bg-slate-950/85 text-amber-300 hover:border-amber-300"
@@ -393,15 +401,191 @@ export function DrivingHud({
         </div>
       </div>
 
-      {/* ==================== BOTTOM HUD: Radar Mini-Map, Speedometer & Touch Pad ==================== */}
+      {/* ==================== BOTTOM HUD: Responsive Mobile Game Deck & Desktop HUD ==================== */}
       {isExploring && !paused && (
         <div className="flex flex-col gap-2">
-          <div className="flex items-end justify-between gap-2">
+          {/* ---------- COMPACT MOBILE (< 640px) TWO-THUMB GAME CONTROL DECK ---------- */}
+          <div className="flex items-end justify-between gap-2 sm:hidden">
+            {/* Left Thumb Column: Compact Radar Map + Left/Right Steering */}
+            <div className="pointer-events-auto flex flex-col items-start gap-2">
+              <div className="relative rounded-2xl border border-sky-400/35 bg-slate-950/88 p-1 shadow-2xl backdrop-blur-xl">
+                <div className="mb-0.5 flex items-center justify-between gap-1 px-1">
+                  <span className="font-mono text-[8px] font-bold tracking-wide text-sky-300 uppercase">
+                    GPS
+                  </span>
+                  <button
+                    onClick={() => setMapExpanded(true)}
+                    aria-label="Expand Full World Map"
+                    className="cursor-pointer rounded p-0.5 text-slate-300 transition hover:bg-white/15 hover:text-white"
+                  >
+                    <Maximize2 size={10} />
+                  </button>
+                </div>
+                <svg
+                  viewBox={`0 0 ${MINIMAP_SIZE} ${MINIMAP_SIZE}`}
+                  onClick={() => setMapExpanded(true)}
+                  className="block h-[72px] w-[72px] cursor-pointer overflow-visible"
+                >
+                  <circle
+                    cx={lakePt.mx}
+                    cy={lakePt.my}
+                    r={lakeRadiusPx}
+                    fill="rgba(14,165,233,0.2)"
+                    stroke="rgba(56,189,248,0.35)"
+                    strokeWidth="0.9"
+                  />
+                  <polygon
+                    points={roadPolygonPoints}
+                    fill="none"
+                    stroke="rgba(148,163,184,0.45)"
+                    strokeWidth="6"
+                    strokeLinejoin="round"
+                  />
+                  <polygon
+                    points={roadPolygonPoints}
+                    fill="none"
+                    stroke="#38bdf8"
+                    strokeWidth="1.5"
+                    strokeLinejoin="round"
+                  />
+                  {WORLD_DESTINATIONS.map((d) => {
+                    const pt = worldToMap(d.stopPos[0], d.stopPos[2]);
+                    const hasKey = collectedKeys.includes(d.id);
+                    return (
+                      <circle
+                        key={d.id}
+                        cx={pt.mx}
+                        cy={pt.my}
+                        r={nearbyDest?.id === d.id ? 6 : 4.2}
+                        fill={hasKey ? "#34d399" : d.accent}
+                        stroke={hasKey ? "#fbbf24" : "#020617"}
+                        strokeWidth="1.4"
+                      />
+                    );
+                  })}
+                  <rect
+                    x={homePt.mx - 4.5}
+                    y={homePt.my - 4.5}
+                    width="9"
+                    height="9"
+                    rx="2"
+                    fill={garageUnlocked ? "#fbbf24" : "#fb7185"}
+                    stroke="#020617"
+                    strokeWidth="1.3"
+                  />
+                  <g
+                    transform={`translate(${playerPt.mx}, ${playerPt.my}) rotate(${
+                      (-hud.yaw * 180) / Math.PI + 180
+                    })`}
+                  >
+                    <polygon points="0,-6.5 4.5,4.5 0,2 -4.5,4.5" fill="#f8fafc" stroke="#0284c7" strokeWidth="1.2" />
+                  </g>
+                </svg>
+              </div>
+
+              {showTouchControls && (
+                <div className="flex items-center gap-1.5 touch-none">
+                  <button
+                    {...bindHold("left")}
+                    aria-label="Steer Left"
+                    className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/25 bg-slate-950/88 text-white shadow-lg backdrop-blur-md active:scale-95 active:bg-sky-500"
+                  >
+                    <ArrowLeft size={20} />
+                  </button>
+                  <button
+                    {...bindHold("right")}
+                    aria-label="Steer Right"
+                    className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/25 bg-slate-950/88 text-white shadow-lg backdrop-blur-md active:scale-95 active:bg-sky-500"
+                  >
+                    <ArrowRight size={20} />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Right Thumb Column: Compact Speedo + Cam/Exit Pills + Brake/Gas Pedals */}
+            <div className="pointer-events-auto flex flex-col items-end gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={onCycleCamera}
+                  aria-label="Cycle Camera"
+                  className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-white/20 bg-slate-950/88 px-2.5 text-[10px] font-bold text-white shadow backdrop-blur-md active:scale-95"
+                >
+                  <Camera size={12} className="text-sky-300" />
+                  <span>{cameraView === "chase" ? "3rd" : cameraView === "cockpit" ? "In" : "Cine"}</span>
+                </button>
+                <button
+                  onClick={onToggleExitEnter}
+                  disabled={isTransitioning}
+                  aria-label={experiencePhase === "on_foot" ? "Enter Car" : "Step Out"}
+                  className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-white/20 bg-slate-950/88 px-2.5 text-[10px] font-bold text-white shadow backdrop-blur-md active:scale-95 disabled:opacity-50"
+                >
+                  {experiencePhase === "on_foot" ? (
+                    <>
+                      <Car size={12} className="text-emerald-300" />
+                      <span>{hud.nearCar ? "Enter" : "Car"}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Footprints size={12} className="text-amber-300" />
+                      <span>Exit</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {experiencePhase === "driving" && (
+                <div className="flex items-center gap-2 rounded-2xl border border-sky-400/35 bg-slate-950/88 px-2.5 py-1.5 shadow-xl backdrop-blur-xl">
+                  <div>
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-mono text-lg leading-none font-black text-white">
+                        {hud.kmh}
+                      </span>
+                      <span className="font-mono text-[8px] font-bold text-sky-300">KM/H</span>
+                    </div>
+                    <div className="mt-1 h-1 w-12 overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className="h-full bg-gradient-to-r from-sky-400 via-cyan-400 to-rose-500 transition-all duration-75"
+                        style={{ width: `${rpmPct}%` }}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-400/35 bg-sky-500/15 font-mono text-xs font-black text-cyan-300">
+                    {hud.gear}
+                  </div>
+                </div>
+              )}
+
+              {showTouchControls && (
+                <div className="flex items-center gap-1.5 touch-none">
+                  <button
+                    {...bindHold("backward")}
+                    aria-label="Brake or Reverse"
+                    className="flex h-12 w-13 flex-col items-center justify-center rounded-2xl border border-rose-400/45 bg-rose-950/85 text-[9px] font-extrabold text-rose-200 shadow-lg backdrop-blur-md active:scale-95 active:bg-rose-600"
+                  >
+                    <ArrowDown size={15} />
+                    <span>BRK</span>
+                  </button>
+                  <button
+                    {...bindHold("forward")}
+                    aria-label="Accelerate"
+                    className="flex h-12 w-15 flex-col items-center justify-center rounded-2xl border border-emerald-400/55 bg-emerald-600/92 text-[9px] font-extrabold text-white shadow-lg backdrop-blur-md active:scale-95 active:bg-emerald-500"
+                  >
+                    <ArrowUp size={16} />
+                    <span>GAS</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* ---------- TABLET & DESKTOP (>= 640px) FULL HUD ---------- */}
+          <div className="hidden items-end justify-between gap-2 sm:flex">
             {/* Bottom-Left: Responsive Always-Visible Mini-World Radar Map + Keyboard Hints */}
             <div className="pointer-events-auto flex items-end gap-2.5">
               <div className="relative rounded-2xl border border-sky-400/35 bg-slate-950/88 p-1.5 shadow-2xl backdrop-blur-xl">
                 <div className="mb-0.5 flex items-center justify-between px-1">
-                  <span className="font-mono text-[8px] font-bold tracking-wider text-sky-300 uppercase sm:text-[9px]">
+                  <span className="font-mono text-[9px] font-bold tracking-wider text-sky-300 uppercase">
                     Mini World Map
                   </span>
                   <button
@@ -416,7 +600,7 @@ export function DrivingHud({
                 <svg
                   viewBox={`0 0 ${MINIMAP_SIZE} ${MINIMAP_SIZE}`}
                   onClick={() => setMapExpanded(true)}
-                  className="block h-[84px] w-[84px] cursor-pointer overflow-visible sm:h-[116px] sm:w-[116px]"
+                  className="block h-[116px] w-[116px] cursor-pointer overflow-visible"
                 >
                   <circle
                     cx={lakePt.mx}
@@ -446,9 +630,10 @@ export function DrivingHud({
                     return (
                       <g
                         key={d.id}
-                        className="cursor-pointer"
+                        className={isTransitioning ? "cursor-not-allowed opacity-50" : "cursor-pointer"}
                         onClick={(e) => {
                           e.stopPropagation();
+                          if (isTransitioning) return;
                           onTeleportDestination(d.id);
                         }}
                       >
@@ -464,9 +649,10 @@ export function DrivingHud({
                     );
                   })}
                   <g
-                    className="cursor-pointer"
+                    className={isTransitioning ? "cursor-not-allowed opacity-50" : "cursor-pointer"}
                     onClick={(e) => {
                       e.stopPropagation();
+                      if (isTransitioning) return;
                       onTeleportHome();
                     }}
                   >
@@ -513,7 +699,7 @@ export function DrivingHud({
               <div className="flex flex-col gap-1.5">
                 <button
                   onClick={onCycleCamera}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/20 bg-slate-950/85 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md transition hover:border-sky-300 sm:px-3.5 sm:py-2 sm:text-xs"
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/20 bg-slate-950/85 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-md transition hover:border-sky-300"
                 >
                   <Camera size={13} className="text-sky-300" />
                   <span>
@@ -526,7 +712,8 @@ export function DrivingHud({
                 </button>
                 <button
                   onClick={onToggleExitEnter}
-                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/20 bg-slate-950/85 px-3 py-1.5 text-[11px] font-bold text-white backdrop-blur-md transition hover:border-emerald-300 sm:px-3.5 sm:py-2 sm:text-xs"
+                  disabled={isTransitioning}
+                  className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/20 bg-slate-950/85 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-md transition hover:border-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {experiencePhase === "on_foot" ? (
                     <>
@@ -543,24 +730,24 @@ export function DrivingHud({
               </div>
 
               {experiencePhase === "driving" && (
-                <div className="flex items-center gap-2.5 rounded-2xl border border-sky-400/30 bg-slate-950/88 px-3 py-2 shadow-2xl backdrop-blur-xl sm:px-4 sm:py-2.5">
+                <div className="flex items-center gap-2.5 rounded-2xl border border-sky-400/30 bg-slate-950/88 px-4 py-2.5 shadow-2xl backdrop-blur-xl">
                   <div>
                     <div className="flex items-baseline gap-1">
-                      <span className="font-mono text-xl font-black text-white sm:text-3xl">
+                      <span className="font-mono text-3xl font-black text-white">
                         {hud.kmh}
                       </span>
-                      <span className="font-mono text-[9px] font-bold text-sky-300 sm:text-[10px]">
+                      <span className="font-mono text-[10px] font-bold text-sky-300">
                         KM/H
                       </span>
                     </div>
-                    <div className="mt-1 h-1.5 w-14 overflow-hidden rounded-full bg-slate-800 sm:w-20">
+                    <div className="mt-1 h-1.5 w-20 overflow-hidden rounded-full bg-slate-800">
                       <div
                         className="h-full bg-gradient-to-r from-sky-400 via-cyan-400 to-rose-500 transition-all duration-75"
                         style={{ width: `${rpmPct}%` }}
                       />
                     </div>
                   </div>
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 font-mono text-sm font-black text-cyan-300 sm:h-10 sm:w-10 sm:text-base">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-sky-400/35 bg-sky-500/15 font-mono text-base font-black text-cyan-300">
                     {hud.gear}
                   </div>
                 </div>
@@ -568,20 +755,21 @@ export function DrivingHud({
             </div>
           </div>
 
+          {/* Tablet / Wide Touch Pad Row */}
           {showTouchControls && (
-            <div className="flex items-center justify-between gap-3 pt-0.5">
+            <div className="hidden items-center justify-between gap-3 pt-0.5 sm:flex">
               <div className="pointer-events-auto flex items-center gap-2 touch-none">
                 <button
                   {...bindHold("left")}
                   aria-label="Steer Left"
-                  className="flex h-12 w-14 items-center justify-center rounded-2xl border border-white/25 bg-slate-950/85 text-white active:scale-95 active:bg-sky-500 sm:h-14 sm:w-16"
+                  className="flex h-14 w-16 items-center justify-center rounded-2xl border border-white/25 bg-slate-950/85 text-white shadow-lg active:scale-95 active:bg-sky-500"
                 >
                   <ArrowLeft size={22} />
                 </button>
                 <button
                   {...bindHold("right")}
                   aria-label="Steer Right"
-                  className="flex h-12 w-14 items-center justify-center rounded-2xl border border-white/25 bg-slate-950/85 text-white active:scale-95 active:bg-sky-500 sm:h-14 sm:w-16"
+                  className="flex h-14 w-16 items-center justify-center rounded-2xl border border-white/25 bg-slate-950/85 text-white shadow-lg active:scale-95 active:bg-sky-500"
                 >
                   <ArrowRight size={22} />
                 </button>
@@ -591,7 +779,7 @@ export function DrivingHud({
                 <button
                   {...bindHold("backward")}
                   aria-label="Brake or Reverse"
-                  className="flex h-12 w-14 flex-col items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-950/80 text-[9px] font-extrabold text-rose-200 active:scale-95 active:bg-rose-600 sm:h-14 sm:w-16 sm:text-[10px]"
+                  className="flex h-14 w-16 flex-col items-center justify-center rounded-2xl border border-rose-400/40 bg-rose-950/80 text-[10px] font-extrabold text-rose-200 shadow-lg active:scale-95 active:bg-rose-600"
                 >
                   <ArrowDown size={16} />
                   <span>BRAKE</span>
@@ -599,7 +787,7 @@ export function DrivingHud({
                 <button
                   {...bindHold("forward")}
                   aria-label="Accelerate"
-                  className="flex h-12 w-16 flex-col items-center justify-center rounded-2xl border border-emerald-400/50 bg-emerald-600/90 text-[10px] font-extrabold text-white shadow-lg active:scale-95 active:bg-emerald-500 sm:h-14 sm:w-20 sm:text-[11px]"
+                  className="flex h-14 w-20 flex-col items-center justify-center rounded-2xl border border-emerald-400/50 bg-emerald-600/90 text-[11px] font-extrabold text-white shadow-lg active:scale-95 active:bg-emerald-500"
                 >
                   <ArrowUp size={18} />
                   <span>GAS</span>
@@ -765,7 +953,7 @@ export function DrivingHud({
           onClick={onTogglePause}
         >
           <div
-            className="w-full max-w-lg space-y-5 rounded-3xl border border-sky-400/30 bg-slate-900/95 p-5 text-white shadow-2xl sm:p-6"
+            className="max-h-[90dvh] w-full max-w-lg space-y-4 overflow-y-auto rounded-3xl border border-sky-400/30 bg-slate-900/95 p-4 text-white shadow-2xl sm:space-y-5 sm:p-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
