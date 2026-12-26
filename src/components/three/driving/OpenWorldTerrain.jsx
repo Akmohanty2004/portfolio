@@ -67,18 +67,18 @@ const SKY_FRAG = `
   }
 
   void main() {
-    vec3 dir = normalize(vWorldPos);
+    vec3 dir = normalize(vWorldPos - cameraPosition);
     float h = clamp(dir.y, 0.0, 1.0);
     vec3 sunD = normalize(uSunDir);
 
     // Atmospheric sky scattering gradient
-    vec3 skyCol = mix(uHorizon, uZenith, pow(h, 0.52));
+    vec3 skyCol = mix(uHorizon, uZenith, pow(max(h, 0.0001), 0.52));
 
     // Warm horizon Mie glow & crisp solar corona
     float sunAmt = max(dot(dir, sunD), 0.0);
-    float horizonGlow = pow(1.0 - h, 4.0) * 0.25;
-    skyCol += uSunGlow * (pow(sunAmt, 6.0) * (0.42 - uOvercast * 0.28) + horizonGlow * 0.4);
-    skyCol += vec3(1.0, 0.97, 0.88) * smoothstep(0.9968, 0.9994, sunAmt) * (1.35 - uOvercast * 1.05);
+    float horizonGlow = pow(max(1.0 - h, 0.0001), 4.0) * 0.28;
+    skyCol += uSunGlow * (pow(max(sunAmt, 0.0001), 6.0) * (0.42 - uOvercast * 0.28) + horizonGlow * 0.42);
+    skyCol += vec3(1.0, 0.97, 0.88) * smoothstep(0.9968, 0.9994, sunAmt) * (1.25 - uOvercast * 0.98);
 
     // Projected volumetric cloud dome (dense overcast blanket during rain/winter, wispy cumulus otherwise)
     if (dir.y > 0.015) {
@@ -97,11 +97,11 @@ const SKY_FRAG = `
       // Self-shadowing offset toward sun direction for sunlit puff tops & shaded undersides
       vec2 sunStep = sunD.xz * 0.22;
       float cLitSample = fbm((cuv + sunStep) * 1.15 + driftA);
-      float lightFactor = clamp(0.55 + (cloudField - cLitSample) * 1.9 + pow(sunAmt, 3.0) * 0.35, 0.0, 1.0);
+      float lightFactor = clamp(0.55 + (cloudField - cLitSample) * 1.9 + pow(max(sunAmt, 0.0001), 3.0) * 0.35, 0.0, 1.0);
       vec3 cloudCol = mix(uCloudShade, uCloudLight, lightFactor);
 
       // Subtle silver-lining glow around sun through cloud edges
-      cloudCol += uSunGlow * pow(sunAmt, 5.0) * (1.0 - cloudAlpha * 0.5) * (0.28 - uOvercast * 0.14);
+      cloudCol += uSunGlow * pow(max(sunAmt, 0.0001), 5.0) * (1.0 - cloudAlpha * 0.5) * (0.28 - uOvercast * 0.14);
 
       skyCol = mix(skyCol, cloudCol, cloudAlpha * mix(0.86, 0.96, uOvercast));
     }
@@ -111,6 +111,8 @@ const SKY_FRAG = `
     skyCol = mix(skyCol, uHorizon * 0.92, belowMask);
 
     gl_FragColor = vec4(skyCol, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -182,9 +184,9 @@ function buildSlopedShoulderGeometry(
         const c = baseVert + (i + 1) * 2;
         const d = baseVert + (i + 1) * 2 + 1;
         if (sideSign === 1) {
-          indices.push(a, c, b, b, c, d);
-        } else {
           indices.push(a, b, c, b, d, c);
+        } else {
+          indices.push(a, c, b, b, c, d);
         }
       }
     }
@@ -383,12 +385,12 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
 
     const posAttr = terrainGeo.attributes.position;
     const colors = new Float32Array(posAttr.count * 3);
-    const colGrass = new THREE.Color("#426e37");
-    const colMeadow = new THREE.Color("#5f8a46");
-    const colMoss = new THREE.Color("#31532b");
-    const colGravel = new THREE.Color("#73787f");
-    const colRock = new THREE.Color("#545c66");
-    const colSnow = new THREE.Color("#e8eef5");
+    const colGrass = new THREE.Color("#5a9445");
+    const colMeadow = new THREE.Color("#7cb456");
+    const colMoss = new THREE.Color("#427238");
+    const colGravel = new THREE.Color("#9ca2a8");
+    const colRock = new THREE.Color("#6b727a");
+    const colSnow = new THREE.Color("#eef3f9");
     const tmp = new THREE.Color();
 
     for (let i = 0; i < posAttr.count; i++) {
@@ -477,8 +479,8 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
       u.uCloudShade.value.lerpColors(palA.cloudShade, palB.cloudShade, k);
       u.uOvercast.value = THREE.MathUtils.clamp(s.rain * 0.96 + s.snow * 0.72, 0, 1);
       u.uTime.value = state.clock.elapsedTime;
-      const sunElev = THREE.MathUtils.lerp(0.55, 0.24, Math.max(s.rain * 0.6, s.snow * 0.5));
-      u.uSunDir.value.set(0.42, sunElev, -0.78).normalize();
+      const sunElev = THREE.MathUtils.lerp(0.62, 0.44, Math.max(s.rain * 0.6, s.snow * 0.5));
+      u.uSunDir.value.set(0.42, sunElev, -0.64).normalize();
     }
 
     if (fogRef.current) {
@@ -519,14 +521,33 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
 
   const spurs = useMemo(() => {
     return WORLD_DESTINATIONS.map((dest) => {
-      const start = new THREE.Vector3(dest.roadPoint[0], 0.032, dest.roadPoint[1]);
-      const end = new THREE.Vector3(dest.stopPos[0], 0.032, dest.stopPos[2]);
+      const start = new THREE.Vector3(dest.roadPoint[0], 0.022, dest.roadPoint[1]);
+      const end = new THREE.Vector3(dest.stopPos[0], 0.022, dest.stopPos[2]);
       const mid = start.clone().lerp(end, 0.5);
-      const len = start.distanceTo(end) + 8;
+      const len = start.distanceTo(end) + 2.4;
       const yaw = Math.atan2(end.x - start.x, end.z - start.z);
-      return { id: dest.id, pos: [mid.x, 0.032, mid.z], len, yaw, stopPos: dest.stopPos };
+      return { id: dest.id, pos: [mid.x, 0.022, mid.z], len, yaw, stopPos: dest.stopPos };
     });
   }, []);
+
+  const iceAlphaTex = useMemo(() => {
+    const S = 256;
+    const c = document.createElement("canvas");
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext("2d");
+    const g = ctx.createRadialGradient(S / 2, S / 2, S * 0.22, S / 2, S / 2, S * 0.5);
+    g.addColorStop(0.0, "rgba(255,255,255,0.0)");
+    g.addColorStop(0.55, "rgba(255,255,255,0.35)");
+    g.addColorStop(0.84, "rgba(255,255,255,0.92)");
+    g.addColorStop(1.0, "rgba(255,255,255,0.98)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    const tex = new THREE.CanvasTexture(c);
+    return tex;
+  }, []);
+
+  useEffect(() => () => iceAlphaTex.dispose(), [iceAlphaTex]);
 
   return (
     <>
@@ -534,7 +555,7 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
       <group>
         {/* Volumetric Procedural Sky Dome with Animated FBM Clouds */}
         <mesh frustumCulled={false}>
-          <sphereGeometry args={[460, 48, 32]} />
+          <sphereGeometry args={[580, 48, 32]} />
           <shaderMaterial
             ref={skyMatRef}
             vertexShader={SKY_VERT}
@@ -548,35 +569,38 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
         {/* Sculpted Open-World Alpine Valley Terrain with Seasonal Snow Shader */}
         <mesh geometry={geometries.terrainGeo} material={materials.terrainMat} receiveShadow />
 
-        {/* Gravel Shoreline, Normal-Mapped Mirror Alpine Lake & Winter Frozen Ice Rim */}
+        {/* Gravel Shoreline, Natural Translucent Alpine Lake & Feathered Winter Ice Rim */}
         <mesh
-          position={[-10, -0.87, 5]}
+          position={[-10, -0.84, 5]}
           rotation={[-Math.PI / 2, 0, 0]}
           material={materials.shoreMat}
           receiveShadow
         >
-          <ringGeometry args={[33.5, 43.0, 56]} />
+          <ringGeometry args={[32.5, 42.5, 56]} />
         </mesh>
         <mesh ref={lakeRef} position={[-10, -0.82, 5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <circleGeometry args={[37.2, 56]} />
+          <circleGeometry args={[37.8, 64]} />
           <meshPhysicalMaterial
-            color="#0c5f8a"
+            color="#0b678f"
             normalMap={textures.waterNormal}
             normalScale={new THREE.Vector2(0.32, 0.32)}
-            roughness={0.06}
-            metalness={0.58}
+            roughness={0.07}
+            metalness={0.22}
+            transparent
+            opacity={0.89}
             clearcoat={1}
-            clearcoatRoughness={0.04}
-            envMapIntensity={1.9}
+            clearcoatRoughness={0.05}
+            envMapIntensity={1.65}
           />
         </mesh>
         <mesh position={[-10, -0.79, 5]} rotation={[-Math.PI / 2, 0, 0]}>
-          <ringGeometry args={[21.5, 37.1, 56]} />
+          <circleGeometry args={[37.4, 64]} />
           <meshStandardMaterial
             ref={iceRimMatRef}
-            color="#d9e8f4"
-            roughness={0.28}
-            metalness={0.18}
+            color="#ddeaf6"
+            alphaMap={iceAlphaTex}
+            roughness={0.26}
+            metalness={0.14}
             transparent
             opacity={0}
             depthWrite={false}
@@ -601,10 +625,10 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
         {spurs.map((s) => (
           <group key={s.id}>
             <mesh position={s.pos} rotation={[0, s.yaw, 0]} material={materials.paverMat} receiveShadow>
-              <boxGeometry args={[10.8, 0.042, s.len]} />
+              <boxGeometry args={[10.8, 0.04, s.len]} />
             </mesh>
             <mesh
-              position={[s.stopPos[0], 0.046, s.stopPos[2]]}
+              position={[s.stopPos[0], 0.044, s.stopPos[2]]}
               rotation={[-Math.PI / 2, 0, 0]}
               material={materials.paverMat}
               receiveShadow

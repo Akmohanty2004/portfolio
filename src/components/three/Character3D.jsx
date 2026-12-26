@@ -35,12 +35,15 @@ function buildSculptedHeadGeometry() {
 
     pos.setXYZ(i, x, y, z);
 
-    if (z >= 0) {
-      const u = THREE.MathUtils.clamp(0.5 + (x / (0.145 * 0.98)) * 0.44, 0.02, 0.98);
-      const v = THREE.MathUtils.clamp(0.49 + (y / (0.145 * 1.18)) * 0.46, 0.02, 0.98);
+    const radial = Math.max(0.001, Math.hypot(x, y));
+    if (z >= -0.01) {
+      const u = THREE.MathUtils.clamp(0.5 + (x / (0.145 * 1.02)) * 0.44, 0.04, 0.96);
+      const v = THREE.MathUtils.clamp(0.5 + (y / (0.145 * 1.2)) * 0.45, 0.04, 0.96);
       uv.setXY(i, u, v);
     } else {
-      uv.setXY(i, 0.02, 0.96);
+      const ru = THREE.MathUtils.clamp(0.08 + (x / radial) * 0.04, 0.03, 0.15);
+      const rv = THREE.MathUtils.clamp(0.9 + (y / radial) * 0.04, 0.84, 0.96);
+      uv.setXY(i, ru, rv);
     }
   }
 
@@ -55,7 +58,7 @@ function createAshisHeadTexture(imgSrc, onSkinSampled) {
   canvas.height = S;
   const ctx = canvas.getContext("2d");
 
-  const defaultSkin = "#b6806b";
+  const defaultSkin = "#dfab90";
   ctx.fillStyle = defaultSkin;
   ctx.fillRect(0, 0, S, S);
 
@@ -77,28 +80,31 @@ function createAshisHeadTexture(imgSrc, onSkinSampled) {
         pCtx.drawImage(img, 0, 0);
 
         const isFullCutout = probe.height > probe.width * 1.4;
-        const sx = isFullCutout ? 350 : 28;
-        const sy = isFullCutout ? 22 : 12;
-        const sw = isFullCutout ? 182 : Math.max(120, probe.width - 56);
-        const sh = isFullCutout ? 224 : Math.max(140, probe.height - 48);
+        const sx = isFullCutout ? 346 : 20;
+        const sy = isFullCutout ? 6 : 8;
+        const sw = isFullCutout ? 190 : Math.max(120, probe.width - 40);
+        const sh = isFullCutout ? 236 : Math.max(140, probe.height - 28);
 
         let rSum = 0;
         let gSum = 0;
         let bSum = 0;
         let cnt = 0;
-        const sX0 = isFullCutout ? 418 : Math.round(probe.width * 0.42);
-        const sY0 = isFullCutout ? 132 : Math.round(probe.height * 0.42);
-        const d = pCtx.getImageData(sX0, sY0, 48, 38).data;
-        for (let i = 0; i < d.length; i += 16) {
-          if (d[i + 3] > 200) {
-            rSum += d[i];
-            gSum += d[i + 1];
-            bSum += d[i + 2];
+        const sX0 = isFullCutout ? 416 : Math.round(probe.width * 0.42);
+        const sY0 = isFullCutout ? 74 : Math.round(probe.height * 0.25);
+        const d = pCtx.getImageData(sX0, sY0, 48, 28).data;
+        for (let i = 0; i < d.length; i += 8) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          if (d[i + 3] > 210 && r > 125 && r > g * 1.05 && g > b * 1.03) {
+            rSum += r;
+            gSum += g;
+            bSum += b;
             cnt++;
           }
         }
         const skinHex =
-          cnt > 0
+          cnt > 6
             ? `#${[rSum / cnt, gSum / cnt, bSum / cnt]
                 .map((v) => Math.min(255, Math.round(v)).toString(16).padStart(2, "0"))
                 .join("")}`
@@ -107,19 +113,21 @@ function createAshisHeadTexture(imgSrc, onSkinSampled) {
         ctx.fillStyle = skinHex;
         ctx.fillRect(0, 0, S, S);
         ctx.fillStyle = "#161518";
-        ctx.fillRect(0, 0, 64, 64);
+        ctx.fillRect(0, 0, 112, 112);
 
         const faceCanvas = document.createElement("canvas");
         faceCanvas.width = S;
         faceCanvas.height = S;
         const fCtx = faceCanvas.getContext("2d");
-        fCtx.drawImage(img, sx, sy, sw, sh, 44, 18, S - 88, S - 36);
+        const targetH = S * 0.94;
+        const drawW = Math.min(S * 0.88, targetH * (sw / sh));
+        fCtx.drawImage(img, sx, sy, sw, sh, (S - drawW) * 0.5, (S - targetH) * 0.5, drawW, targetH);
 
         fCtx.globalCompositeOperation = "destination-in";
-        const mask = fCtx.createRadialGradient(S * 0.5, S * 0.52, S * 0.25, S * 0.5, S * 0.52, S * 0.46);
+        const mask = fCtx.createRadialGradient(S * 0.5, S * 0.5, S * 0.28, S * 0.5, S * 0.5, S * 0.48);
         mask.addColorStop(0, "rgba(255,255,255,1)");
-        mask.addColorStop(0.76, "rgba(255,255,255,0.96)");
-        mask.addColorStop(0.92, "rgba(255,255,255,0.45)");
+        mask.addColorStop(0.82, "rgba(255,255,255,0.97)");
+        mask.addColorStop(0.95, "rgba(255,255,255,0.42)");
         mask.addColorStop(1, "rgba(255,255,255,0)");
         fCtx.fillStyle = mask;
         fCtx.fillRect(0, 0, S, S);
@@ -148,10 +156,12 @@ function setGroupOpacity(group, alpha) {
   if (!group) return;
   group.visible = alpha > 0.01;
   if (!group.visible) return;
+  const fading = alpha < 0.99;
   group.traverse((obj) => {
     if (obj.isMesh && obj.material) {
       const base = typeof obj.userData?.baseOpacity === "number" ? obj.userData.baseOpacity : 1;
-      obj.material.transparent = alpha < 0.99 || base < 1;
+      obj.material.transparent = fading || base < 1;
+      obj.material.depthWrite = !fading && base >= 1;
       obj.material.opacity = base * alpha;
     }
   });
@@ -183,7 +193,7 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
   const leftKneeRef = useRef(null);
   const rightKneeRef = useRef(null);
   const namaskarHandsRef = useRef(null);
-  const [skinHex, setSkinHex] = useState("#b6806b");
+  const [skinHex, setSkinHex] = useState("#dfab90");
 
   const prevScrollRef = useRef(0);
   const walkPhaseRef = useRef(0);
@@ -235,7 +245,8 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
     }
 
     if (heroPhotoGroupRef.current) {
-      heroPhotoGroupRef.current.visible = progress < 0.095;
+      const heroAlpha = 1 - THREE.MathUtils.smoothstep(progress, 0.035, 0.095);
+      setGroupOpacity(heroPhotoGroupRef.current, heroAlpha);
     }
 
     const turnProgress = THREE.MathUtils.clamp((progress - 0.855) / 0.055, 0, 1);
@@ -253,8 +264,10 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
         const finalX = THREE.MathUtils.lerp(baseX, 0, turnProgress);
         const finalZ = THREE.MathUtils.lerp(worldZ - 2.6, -210.6, turnProgress);
         const finalScale = THREE.MathUtils.lerp(1.42, 1.66, namaskarPose);
+        // Stand cleanly ON top of Finale dais (y=0.25) & flush on promenade (y=0.0)
+        const baseY = THREE.MathUtils.lerp(0.0, 0.25, turnProgress);
 
-        rigRootRef.current.position.set(finalX, 0.05, finalZ);
+        rigRootRef.current.position.set(finalX, baseY, finalZ);
         rigRootRef.current.rotation.y = THREE.MathUtils.lerp(Math.PI + baseX * 0.06, 0, turnProgress);
         rigRootRef.current.scale.setScalar(finalScale);
       }
@@ -262,10 +275,10 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
     }
 
     if (finalePhotoGroupRef.current) {
-      const targetScale = THREE.MathUtils.lerp(0.9, 0.98, morphCutout);
+      const targetScale = THREE.MathUtils.lerp(0.92, 0.98, morphCutout);
       finalePhotoGroupRef.current.position.set(
         0,
-        0.24 + Math.sin(t * 1.5) * 0.015,
+        0.25 + Math.sin(t * 1.5) * 0.008,
         THREE.MathUtils.lerp(-210.8, -210.6, morphCutout)
       );
       finalePhotoGroupRef.current.scale.setScalar(targetScale);
@@ -363,8 +376,8 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
             <capsuleGeometry args={[0.11, 0.25, 6, 14]} />
             <meshStandardMaterial color={suitColor} roughness={0.68} metalness={0.04} />
           </mesh>
-          <mesh position={[0, 1.29, 0.142]}>
-            <boxGeometry args={[0.155, 0.25, 0.065]} />
+          <mesh position={[0, 1.29, 0.152]}>
+            <boxGeometry args={[0.155, 0.25, 0.048]} />
             <meshStandardMaterial color="#f1f5f9" roughness={0.62} />
           </mesh>
           {[-0.052, 0.052].map((cx) => (
@@ -377,21 +390,21 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
               <meshStandardMaterial color="#f8fafc" roughness={0.58} />
             </mesh>
           ))}
-          <mesh position={[0, 1.41, 0.172]}>
-            <octahedronGeometry args={[0.025, 1]} />
+          <mesh position={[0, 1.41, 0.184]}>
+            <octahedronGeometry args={[0.024, 1]} />
             <meshStandardMaterial color="#1f2937" roughness={0.4} metalness={0.12} />
           </mesh>
-          <mesh position={[0, 1.22, 0.176]} rotation={[-0.03, 0, 0]}>
-            <boxGeometry args={[0.04, 0.32, 0.016]} />
+          <mesh position={[0, 1.22, 0.186]}>
+            <boxGeometry args={[0.038, 0.31, 0.014]} />
             <meshStandardMaterial color="#1f2937" roughness={0.44} metalness={0.1} />
           </mesh>
           {[-0.088, 0.088].map((lx) => (
             <mesh
               key={lx}
-              position={[lx, 1.28, 0.16]}
+              position={[lx, 1.28, 0.169]}
               rotation={[0.04, lx > 0 ? -0.22 : 0.22, lx > 0 ? -0.3 : 0.3]}
             >
-              <boxGeometry args={[0.072, 0.28, 0.034]} />
+              <boxGeometry args={[0.072, 0.28, 0.032]} />
               <meshStandardMaterial color="#13223e" roughness={0.62} />
             </mesh>
           ))}
@@ -404,8 +417,8 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
             <meshStandardMaterial color="#cbd5e1" metalness={0.92} roughness={0.2} />
           </mesh>
 
-          {/* Pressed Palms 🙏 Center Accent During Namaskar */}
-          <group ref={namaskarHandsRef} position={[0, 1.34, 0.35]} visible={false}>
+          {/* Pressed Palms 🙏 Center Accent Connected Directly to Wrists During Namaskar */}
+          <group ref={namaskarHandsRef} position={[0, 1.15, 0.34]} visible={false}>
             <mesh position={[-0.016, 0, 0]} rotation={[0.2, 0, 0.15]}>
               <boxGeometry args={[0.025, 0.13, 0.075]} />
               <meshStandardMaterial color={skinHex} roughness={0.62} />
@@ -441,49 +454,26 @@ export function Character3D({ scrollProgressRef, themeBlendRef, reducedMotion })
                 <meshStandardMaterial color={skinHex} roughness={0.65} />
               </mesh>
             ))}
-            <mesh position={[0, 0.028, -0.028]}>
-              <sphereGeometry args={[0.146, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+            <mesh position={[0, 0.036, -0.022]}>
+              <sphereGeometry args={[0.136, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
               <meshStandardMaterial color={hairColor} roughness={0.8} />
             </mesh>
-            <mesh position={[0, -0.02, -0.088]}>
-              <sphereGeometry args={[0.118, 16, 12]} />
-              <meshStandardMaterial color={hairColor} roughness={0.84} />
+            <mesh position={[0, -0.008, -0.036]}>
+              <sphereGeometry args={[0.122, 18, 14]} />
+              <meshStandardMaterial color={hairColor} roughness={0.82} />
             </mesh>
-            {[-0.12, 0.12].map((hx) => (
-              <mesh key={hx} position={[hx, 0.048, 0.015]} rotation={[0.15, 0, hx > 0 ? -0.22 : 0.22]}>
-                <capsuleGeometry args={[0.026, 0.075, 5, 8]} />
-                <meshStandardMaterial color={hairColor} roughness={0.82} />
-              </mesh>
-            ))}
-            <mesh position={[-0.012, 0.138, 0.042]} rotation={[0.28, -0.12, -0.28]} castShadow>
-              <capsuleGeometry args={[0.056, 0.115, 8, 14]} />
+            <mesh position={[0, 0.098, 0.056]} rotation={[0.18, 0, 0]} scale={[1.38, 0.62, 0.85]} castShadow>
+              <sphereGeometry args={[0.068, 14, 10]} />
               <meshStandardMaterial color={hairColor} roughness={0.76} />
             </mesh>
-            <mesh position={[0.038, 0.148, 0.055]} rotation={[0.38, 0.18, -0.45]} castShadow>
-              <capsuleGeometry args={[0.048, 0.095, 8, 12]} />
-              <meshStandardMaterial color="#1d1b20" roughness={0.72} />
-            </mesh>
-            {[-0.098, 0.098].map((tx) => (
+            {[-0.122, 0.122].map((tx) => (
               <mesh
                 key={tx}
-                position={[tx * 1.12, 0.012, 0.052]}
-                rotation={[0.02, tx > 0 ? 0.22 : -0.22, 0]}
+                position={[tx, 0.012, 0.032]}
+                rotation={[0.04, tx > 0 ? 0.08 : -0.08, 0]}
               >
-                <boxGeometry args={[0.008, 0.01, 0.135]} />
+                <boxGeometry args={[0.008, 0.01, 0.11]} />
                 <meshStandardMaterial color="#111318" roughness={0.28} metalness={0.4} />
-              </mesh>
-            ))}
-            {[-0.045, 0.045].map((lx) => (
-              <mesh key={lx} position={[lx, 0.012, 0.142]} userData={{ baseOpacity: 0.14 }}>
-                <planeGeometry args={[0.058, 0.034]} />
-                <meshPhysicalMaterial
-                  color="#93c5fd"
-                  transparent
-                  opacity={0.14}
-                  roughness={0.05}
-                  metalness={0.2}
-                  depthWrite={false}
-                />
               </mesh>
             ))}
           </group>

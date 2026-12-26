@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
+  HOME_GARAGE,
   PROP_PLACEMENTS,
   ROAD_SAMPLES,
   ROAD_WIDTH,
+  WORLD_DESTINATIONS,
   sampleOpenWorldTerrainY,
 } from "../../../constants/drivingWorldData";
 import { createFoliageCanopyTexture, createPineBoughTexture } from "../realisticAssets";
 import {
   createBarkPbrMaps,
+  createGrassTuftTexture,
   createPineSprigAlphaTexture,
   createRockPbrMaps,
 } from "./drivingTextures";
@@ -72,8 +76,18 @@ function buildScallopedSpruceTierGeo(radius, height, radialSegs = 22) {
 /**
  * Multi-lobe organic foliage geometry catching directional sunlight & snow cleanly.
  */
+function distToTurnoutSeg(px, pz, ax, az, bx, bz) {
+  const vx = bx - ax;
+  const vz = bz - az;
+  const lenSq = vx * vx + vz * vz || 1;
+  const t = Math.max(0, Math.min(1, ((px - ax) * vx + (pz - az) * vz) / lenSq));
+  return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
+}
+
 function buildOrganicCanopyGeo() {
-  const geo = new THREE.IcosahedronGeometry(1.52, 2);
+  const raw = new THREE.IcosahedronGeometry(1.48, 2);
+  const geo = mergeVertices(raw);
+  raw.dispose();
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -81,9 +95,9 @@ function buildOrganicCanopyGeo() {
     const z = pos.getZ(i);
     const n =
       1 +
-      0.2 * Math.sin(x * 2.5 + y * 1.9) +
-      0.16 * Math.cos(z * 2.8 - y * 2.2) +
-      0.11 * Math.sin((x + z) * 3.3);
+      0.19 * Math.sin(x * 2.5 + y * 1.9) +
+      0.14 * Math.cos(z * 2.8 - y * 2.2) +
+      0.1 * Math.sin((x + z) * 3.3);
     pos.setXYZ(i, x * n * 1.15, y * n * 0.86, z * n * 1.15);
   }
   geo.computeVertexNormals();
@@ -91,7 +105,9 @@ function buildOrganicCanopyGeo() {
 }
 
 function buildDisplacedBoulderGeo() {
-  const geo = new THREE.IcosahedronGeometry(1.15, 2);
+  const raw = new THREE.IcosahedronGeometry(1.15, 2);
+  const geo = mergeVertices(raw);
+  raw.dispose();
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
@@ -99,9 +115,9 @@ function buildDisplacedBoulderGeo() {
     const z = pos.getZ(i);
     const crag =
       1 +
-      0.25 * Math.sin(x * 2.9 + 0.7) * Math.cos(z * 2.6 - 0.4) +
-      0.16 * Math.cos(y * 3.4 + x * 1.7);
-    const flatBottom = y < 0 ? 0.62 : 1.0;
+      0.24 * Math.sin(x * 2.9 + 0.7) * Math.cos(z * 2.6 - 0.4) +
+      0.15 * Math.cos(y * 3.4 + x * 1.7);
+    const flatBottom = y < 0 ? 0.58 : 1.0;
     pos.setXYZ(i, x * crag, y * crag * flatBottom, z * crag);
   }
   geo.computeVertexNormals();
@@ -133,10 +149,12 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
     const bark = createBarkPbrMaps();
     const pineCore = createPineBoughTexture();
     const pineSprig = createPineSprigAlphaTexture();
-    const canopy = createFoliageCanopyTexture("#144224", "#286e38", "#65b349");
+    const canopyCore = createFoliageCanopyTexture("#1b4d26", "#2f7d38", "#6fbf4d", { opaque: true });
+    const canopySpray = createFoliageCanopyTexture("#1b4d26", "#31823a", "#78c652", { opaque: false });
+    const grassTuft = createGrassTuftTexture();
     const rock = createRockPbrMaps();
     const lampPool = createLampPoolTexture();
-    return { bark, pineCore, pineSprig, canopy, rock, lampPool };
+    return { bark, pineCore, pineSprig, canopyCore, canopySpray, grassTuft, rock, lampPool };
   }, []);
 
   const geos = useMemo(
@@ -175,13 +193,13 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       { kind: "foliage", snowStrength: 0.95, wetStrength: 0.6 }
     );
     const oakCanopyMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({ map: textures.canopy, roughness: 0.84 }),
+      new THREE.MeshStandardMaterial({ map: textures.canopyCore, roughness: 0.86 }),
       { kind: "foliage", snowStrength: 0.82, wetStrength: 0.6 }
     );
     const oakSprayMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({
-        map: textures.canopy,
-        alphaTest: 0.46,
+        map: textures.canopySpray,
+        alphaTest: 0.38,
         side: THREE.DoubleSide,
         roughness: 0.86,
       }),
@@ -207,7 +225,8 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
     );
     const tuftMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({
-        color: "#6b9944",
+        map: textures.grassTuft,
+        alphaTest: 0.35,
         roughness: 0.88,
         side: THREE.DoubleSide,
       }),
@@ -230,24 +249,48 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
   const placements = useMemo(() => {
     const guidePosts = [];
     const step = 4;
+    const isOnTurnout = (px, pz) => {
+      if (
+        distToTurnoutSeg(
+          px,
+          pz,
+          HOME_GARAGE.roadPoint[0],
+          HOME_GARAGE.roadPoint[1],
+          HOME_GARAGE.garageParkPos[0],
+          HOME_GARAGE.garageParkPos[2]
+        ) < 9.5
+      ) {
+        return true;
+      }
+      return WORLD_DESTINATIONS.some(
+        (d) =>
+          distToTurnoutSeg(
+            px,
+            pz,
+            d.roadPoint[0],
+            d.roadPoint[1],
+            d.stopPos[0],
+            d.stopPos[2]
+          ) < 9.2
+      );
+    };
     for (let i = 0; i < ROAD_SAMPLES.length; i += step) {
       const s = ROAD_SAMPLES[i];
       const sideX = -s.tz;
       const sideZ = s.tx;
       const offset = ROAD_WIDTH * 0.5 + 1.15;
-      // Place outer posts cleanly along main highway curve (skip near destination spurs handled gently by spacing)
       if (i % 8 === 0) {
-        guidePosts.push({
-          x: s.x + sideX * offset,
-          z: s.z + sideZ * offset,
-          yaw: Math.atan2(s.tx, s.tz),
-        });
+        const px = s.x + sideX * offset;
+        const pz = s.z + sideZ * offset;
+        if (!isOnTurnout(px, pz)) {
+          guidePosts.push({ x: px, z: pz, yaw: Math.atan2(s.tx, s.tz) });
+        }
       }
-      guidePosts.push({
-        x: s.x - sideX * offset,
-        z: s.z - sideZ * offset,
-        yaw: Math.atan2(s.tx, s.tz) + Math.PI,
-      });
+      const ox = s.x - sideX * offset;
+      const oz = s.z - sideZ * offset;
+      if (!isOnTurnout(ox, oz)) {
+        guidePosts.push({ x: ox, z: oz, yaw: Math.atan2(s.tx, s.tz) + Math.PI });
+      }
     }
 
     const tuftCount = Math.round(280 * qualityMult);
@@ -292,7 +335,9 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       textures.bark.bumpMap.dispose();
       textures.pineCore.dispose();
       textures.pineSprig.dispose();
-      textures.canopy.dispose();
+      textures.canopyCore.dispose();
+      textures.canopySpray.dispose();
+      textures.grassTuft.dispose();
       textures.rock.map.dispose();
       textures.rock.bumpMap.dispose();
       textures.lampPool.dispose();
@@ -572,7 +617,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
     const rain = seasonStateRef?.current?.rain || 0;
     const snow = seasonStateRef?.current?.snow || 0;
     const duskFactor = THREE.MathUtils.clamp(
-      THREE.MathUtils.smoothstep(tod, 0.28, 0.8) + rain * 0.65 + snow * 0.35,
+      THREE.MathUtils.smoothstep(tod, 0.45, 0.85) + rain * 0.65 + snow * 0.3,
       0,
       1
     );
@@ -719,7 +764,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
         />
       )}
 
-      {/* Meadow Grass & Wildflower Tufts */}
+      {/* Meadow Grass Blade Tuft Cards */}
       {placements.tufts.length > 0 && (
         <instancedMesh
           ref={tuftRef}
@@ -727,7 +772,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
           material={materials.tuftMat}
           receiveShadow
         >
-          <dodecahedronGeometry args={[0.26, 0]} />
+          <planeGeometry args={[0.92, 0.65]} />
         </instancedMesh>
       )}
 

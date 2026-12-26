@@ -107,7 +107,7 @@ function buildColorSnippet(kind, snowStrength, wetStrength) {
       seasonMaskSnow *= clamp( upSlope + 0.18, 0.0, 1.0 );
 
       // Soft powder linear albedo with cool blue-gray shadow nuance & micro-sparkle
-      float spark = pow( sHash( floor( vSeasonWorldPos.xz * 26.0 ) ), 18.0 ) * 0.18;
+      float spark = pow( max( sHash( floor( vSeasonWorldPos.xz * 26.0 ) ), 0.0001 ), 18.0 ) * 0.18;
       vec3 snowCol = mix( vec3( 0.68, 0.77, 0.90 ), vec3( 0.84, 0.89, 0.96 ), fineN * 0.6 + upSlope * 0.4 ) + spark;
       diffuseColor.rgb = mix( diffuseColor.rgb, snowCol, seasonMaskSnow );
     }
@@ -145,21 +145,23 @@ function buildColorSnippet(kind, snowStrength, wetStrength) {
     float seasonMaskPuddle = 0.0;
     {
       float n = sFbm( vSeasonWorldPos.xz * 0.22 + vSeasonWorldPos.y * 0.35 );
-      // Golden sunlit foliage warmth in Summer
-      vec3 sumCol = diffuseColor.rgb * vec3( 1.18, 1.06, 0.68 );
-      diffuseColor.rgb = mix( diffuseColor.rgb, sumCol, uSummer * 0.5 );
+      // Natural warm sunlit foliage warmth in Summer (no chartreuse clipping)
+      vec3 sumCol = diffuseColor.rgb * vec3( 1.08, 1.03, 0.86 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, sumCol, uSummer * 0.42 );
 
       // Saturated wet green in Monsoon Rain
-      diffuseColor.rgb *= mix( 1.0, 0.76, uRain * 0.6 );
+      diffuseColor.rgb *= mix( 1.0, 0.76, uRain * 0.58 );
 
-      // Frosted snow-draped upper boughs & clusters in Winter
-      float upFace = smoothstep( 0.18, 0.78, vSeasonWorldNormal.y );
-      float frostTip = smoothstep( 0.38, 0.82, n );
+      // Frosted snow-draped upper boughs & clusters in Winter (works gracefully on DoubleSide leaf cards too)
+      vec3 faceNorm = gl_FrontFacing ? vSeasonWorldNormal : -vSeasonWorldNormal;
+      float upFace = smoothstep( -0.05, 0.72, faceNorm.y );
+      float canopyBias = smoothstep( 1.6, 5.2, vSeasonWorldPos.y ) * 0.32;
+      float frostTip = smoothstep( 0.42, 0.84, n );
       float targetCov = uSnow * ${snowStrength.toFixed(2)};
-      seasonMaskSnow = clamp( ( upFace * 0.88 + frostTip * 0.28 ) * smoothstep( 0.05, 0.85, targetCov ), 0.0, 0.94 );
+      seasonMaskSnow = clamp( ( upFace * 0.82 + canopyBias * frostTip ) * smoothstep( 0.05, 0.85, targetCov ), 0.0, 0.92 );
       // Slightly darken undersides with cool evergreen tint during Winter
-      diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.72, 0.82, 0.88 ), targetCov * 0.55 );
-      vec3 snowCol = mix( vec3( 0.68, 0.77, 0.89 ), vec3( 0.84, 0.90, 0.96 ), n * 0.5 + upFace * 0.5 );
+      diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 0.74, 0.83, 0.88 ), targetCov * 0.48 );
+      vec3 snowCol = mix( vec3( 0.70, 0.79, 0.91 ), vec3( 0.87, 0.91, 0.97 ), n * 0.5 + upFace * 0.5 );
       diffuseColor.rgb = mix( diffuseColor.rgb, snowCol, seasonMaskSnow );
     }
     `;

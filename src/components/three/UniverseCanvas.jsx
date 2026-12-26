@@ -313,32 +313,32 @@ export function UniverseCanvas({
             toneMappingExposure: 1.04,
           }}
         >
-          <Environment resolution={256} frames={1}>
+          <Environment key={isDayMode ? "day-env" : "night-env"} resolution={256} frames={1}>
             <Lightformer
               form="rect"
-              intensity={1.9}
-              color="#e0f2fe"
+              intensity={isDayMode ? 2.1 : 0.22}
+              color={isDayMode ? "#e0f2fe" : "#38bdf8"}
               position={[0, 14, 10]}
               scale={[28, 12, 1]}
             />
             <Lightformer
               form="rect"
-              intensity={1.5}
-              color="#fff7ed"
+              intensity={isDayMode ? 1.65 : 0.28}
+              color={isDayMode ? "#fff7ed" : "#6366f1"}
               position={[16, 8, -12]}
               scale={[24, 10, 1]}
             />
             <Lightformer
               form="ring"
-              intensity={1.4}
-              color="#a5b4fc"
+              intensity={isDayMode ? 1.2 : 0.18}
+              color={isDayMode ? "#fef3c7" : "#1e3a8a"}
               position={[-12, 6, -10]}
               scale={14}
             />
             <Lightformer
               form="rect"
-              intensity={0.75}
-              color="#8e97a3"
+              intensity={isDayMode ? 0.85 : 0.06}
+              color={isDayMode ? "#8e97a3" : "#0b1120"}
               position={[0, -6, 0]}
               rotation={[-Math.PI / 2, 0, 0]}
               scale={[38, 38, 1]}

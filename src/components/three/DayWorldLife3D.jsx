@@ -100,8 +100,8 @@ function ParkPerson({
           {racketSide === "right" && <BadmintonRacket />}
         </group>
 
-        {/* Left & Right Legs + Sneakers */}
-        <group ref={leftLegRef} position={[-0.095, 0.78, 0]}>
+        {/* Left & Right Legs + Sneakers (soles flush at y=0) */}
+        <group ref={leftLegRef} position={[-0.095, 0.675, 0]}>
           <mesh position={[0, -0.19, 0]} userData={{ isOpaqueSolid: true }} castShadow>
             <capsuleGeometry args={[0.068, 0.3, 5, 8]} />
             <meshStandardMaterial color={shortsColor} roughness={0.78} />
@@ -116,7 +116,7 @@ function ParkPerson({
           </mesh>
         </group>
 
-        <group ref={rightLegRef} position={[0.095, 0.78, 0]}>
+        <group ref={rightLegRef} position={[0.095, 0.675, 0]}>
           <mesh position={[0, -0.19, 0]} userData={{ isOpaqueSolid: true }} castShadow>
             <capsuleGeometry args={[0.068, 0.3, 5, 8]} />
             <meshStandardMaterial color={shortsColor} roughness={0.78} />
@@ -481,7 +481,7 @@ export function DayWorldLife3D() {
             <meshStandardMaterial
               color="#fef9c3"
               emissive="#fbbf24"
-              emissiveIntensity={0.85}
+              emissiveIntensity={0.08}
               roughness={0.2}
             />
           </mesh>

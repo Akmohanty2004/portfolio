@@ -36,15 +36,17 @@ function buildSculptedHeadGeometry() {
 
     pos.setXYZ(i, x, y, z);
 
-    // Custom frontal projection UV: dead-center +Z maps precisely to (u=0.5, v=0.5)
-    // Back hemisphere maps cleanly to edges (skin/hair tone) with zero seam on the face.
-    if (z >= 0) {
-      const u = THREE.MathUtils.clamp(0.5 + (x / (0.145 * 0.98)) * 0.44, 0.02, 0.98);
-      const v = THREE.MathUtils.clamp(0.49 + (y / (0.145 * 1.18)) * 0.46, 0.02, 0.98);
+    // Smooth frontal projection UV across +Z face, blended cleanly to hair/skin edge with ZERO seam stretching
+    const radial = Math.max(0.001, Math.hypot(x, y));
+    if (z >= -0.01) {
+      const u = THREE.MathUtils.clamp(0.5 + (x / (0.145 * 1.02)) * 0.44, 0.04, 0.96);
+      const v = THREE.MathUtils.clamp(0.5 + (y / (0.145 * 1.2)) * 0.45, 0.04, 0.96);
       uv.setXY(i, u, v);
     } else {
-      // Map rear vertices to a clean hair/skin neutral corner sample at top-edge
-      uv.setXY(i, 0.02, 0.96);
+      // Spread rear vertices cleanly inside solid hair/skin zone (no single-point UV collapse seam!)
+      const ru = THREE.MathUtils.clamp(0.08 + ((x / radial) * 0.04), 0.03, 0.15);
+      const rv = THREE.MathUtils.clamp(0.9 + ((y / radial) * 0.04), 0.84, 0.96);
+      uv.setXY(i, ru, rv);
     }
   }
 
@@ -63,7 +65,7 @@ function createAshisHeadTexture(imgSrc, onSkinSampled) {
   canvas.height = S;
   const ctx = canvas.getContext("2d");
 
-  const defaultSkin = "#b6806b";
+  const defaultSkin = "#dfab90";
   ctx.fillStyle = defaultSkin;
   ctx.fillRect(0, 0, S, S);
 
@@ -78,7 +80,6 @@ function createAshisHeadTexture(imgSrc, onSkinSampled) {
     img.onload = () => {
       if (cancelled) return;
       try {
-        // Sample real skin RGB directly from Ashis's cheek/forehead in image.png (or fallback crop)
         const probe = document.createElement("canvas");
         probe.width = img.naturalWidth || 901;
         probe.height = img.naturalHeight || 1746;
@@ -86,55 +87,66 @@ function createAshisHeadTexture(imgSrc, onSkinSampled) {
         pCtx.drawImage(img, 0, 0);
 
         const isFullCutout = probe.height > probe.width * 1.4;
-        const sx = isFullCutout ? 350 : 28;
-        const sy = isFullCutout ? 22 : 12;
-        const sw = isFullCutout ? 182 : Math.max(120, probe.width - 56);
-        const sh = isFullCutout ? 224 : Math.max(140, probe.height - 48);
+        // Full head crop preserving exact natural aspect ratio (no clipped hair, no wide stretch!)
+        const sx = isFullCutout ? 346 : 20;
+        const sy = isFullCutout ? 6 : 8;
+        const sw = isFullCutout ? 190 : Math.max(120, probe.width - 40);
+        const sh = isFullCutout ? 236 : Math.max(140, probe.height - 28);
 
+        // Sample clean warm forehead skin pixels (completely above eyeglass frames & nose shadow!)
         let rSum = 0;
         let gSum = 0;
         let bSum = 0;
         let cnt = 0;
-        const sX0 = isFullCutout ? 418 : Math.round(probe.width * 0.42);
-        const sY0 = isFullCutout ? 132 : Math.round(probe.height * 0.42);
-        const d = pCtx.getImageData(sX0, sY0, 48, 38).data;
-        for (let i = 0; i < d.length; i += 16) {
-          if (d[i + 3] > 200) {
-            rSum += d[i];
-            gSum += d[i + 1];
-            bSum += d[i + 2];
+        const sX0 = isFullCutout ? 416 : Math.round(probe.width * 0.42);
+        const sY0 = isFullCutout ? 74 : Math.round(probe.height * 0.25);
+        const d = pCtx.getImageData(sX0, sY0, 48, 28).data;
+        for (let i = 0; i < d.length; i += 8) {
+          const r = d[i];
+          const g = d[i + 1];
+          const b = d[i + 2];
+          // Reject dark hair/eyeglass frame pixels & transparent background
+          if (d[i + 3] > 210 && r > 125 && r > g * 1.05 && g > b * 1.03) {
+            rSum += r;
+            gSum += g;
+            bSum += b;
             cnt++;
           }
         }
         const skinHex =
-          cnt > 0
+          cnt > 6
             ? `#${[rSum / cnt, gSum / cnt, bSum / cnt]
                 .map((v) => Math.min(255, Math.round(v)).toString(16).padStart(2, "0"))
                 .join("")}`
             : defaultSkin;
 
-        // Fill base canvas with real sampled skin tone
+        // Fill base canvas with clean real sampled skin tone
         ctx.fillStyle = skinHex;
         ctx.fillRect(0, 0, S, S);
 
-        // Paint subtle dark natural hair tone at top-left corner for rear-head UVs (0.02, 0.96)
+        // Solid dark hair swatch at top-left quadrant for rear-head UVs
         ctx.fillStyle = "#161518";
-        ctx.fillRect(0, 0, 64, 64);
+        ctx.fillRect(0, 0, 112, 112);
 
-        // Composite Ashis's real face softly feathered onto center oval (matches custom frontal UV)
+        // Composite Ashis's real face preserving aspect ratio inside oval center
         const faceCanvas = document.createElement("canvas");
         faceCanvas.width = S;
         faceCanvas.height = S;
         const fCtx = faceCanvas.getContext("2d");
 
-        fCtx.drawImage(img, sx, sy, sw, sh, 44, 18, S - 88, S - 36);
+        const targetH = S * 0.94;
+        const aspect = sw / sh;
+        const drawW = Math.min(S * 0.88, targetH * aspect);
+        const drawX = (S - drawW) * 0.5;
+        const drawY = (S - targetH) * 0.5;
+        fCtx.drawImage(img, sx, sy, sw, sh, drawX, drawY, drawW, targetH);
 
-        // Soft radial oval feather mask so cheeks, forehead & chin melt into 3D skin tone seamlessly
+        // Crisp oval feather mask keeping jawline, beard & hairline sharp while melting into head skin
         fCtx.globalCompositeOperation = "destination-in";
-        const mask = fCtx.createRadialGradient(S * 0.5, S * 0.52, S * 0.25, S * 0.5, S * 0.52, S * 0.46);
+        const mask = fCtx.createRadialGradient(S * 0.5, S * 0.5, S * 0.28, S * 0.5, S * 0.5, S * 0.48);
         mask.addColorStop(0, "rgba(255,255,255,1)");
-        mask.addColorStop(0.76, "rgba(255,255,255,0.96)");
-        mask.addColorStop(0.92, "rgba(255,255,255,0.45)");
+        mask.addColorStop(0.82, "rgba(255,255,255,0.97)");
+        mask.addColorStop(0.95, "rgba(255,255,255,0.42)");
         mask.addColorStop(1, "rgba(255,255,255,0)");
         fCtx.fillStyle = mask;
         fCtx.fillRect(0, 0, S, S);
@@ -177,7 +189,7 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
   const leftLegRef = useRef(null);
   const rightLegRef = useRef(null);
   const stridePhaseRef = useRef(0);
-  const [skinHex, setSkinHex] = useState("#b6806b");
+  const [skinHex, setSkinHex] = useState("#dfab90");
 
   const headGeo = useMemo(() => buildSculptedHeadGeometry(), []);
   const faceAsset = useMemo(
@@ -202,8 +214,9 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
     if (!anim.visible) return;
 
     const sit = THREE.MathUtils.clamp(anim.sitAmount || 0, 0, 1);
+    const bike = THREE.MathUtils.clamp(anim.bikeAmount || 0, 0, 1);
     const walkSpeed = anim.walkSpeed || 0;
-    const isWalking = walkSpeed > 0.25 && sit < 0.2;
+    const isWalking = walkSpeed > 0.25 && sit < 0.2 && bike < 0.2;
 
     if (isWalking) {
       stridePhaseRef.current += dt * Math.min(12, 5 + walkSpeed * 1.4);
@@ -214,33 +227,34 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
     const armSwing = isWalking ? Math.sin(phase) * 0.42 : 0;
 
     if (bodyRef.current) {
-      const bob = isWalking ? Math.abs(Math.cos(phase)) * 0.042 : Math.sin(t * 1.9) * 0.008 * (1 - sit);
-      // Lower seated body cleanly so Ashis's head & sculpted hair have generous roof clearance inside the GT coupe
-      bodyRef.current.position.y = bob - sit * 0.71;
-      bodyRef.current.rotation.x = sit * 0.06;
+      const bob = isWalking ? Math.abs(Math.cos(phase)) * 0.04 : Math.sin(t * 1.9) * 0.008 * (1 - sit) * (1 - bike);
+      // Car: seated cleanly ON bucket cushion (no sinking below floorpan!). Bike: straddled forward tuck!
+      bodyRef.current.position.y = bob - sit * 0.52 + bike * 0.02;
+      bodyRef.current.rotation.x = sit * 0.05 + bike * 0.48;
     }
 
     if (leftLegRef.current) {
-      leftLegRef.current.rotation.x = THREE.MathUtils.lerp(legSwing, -1.28, sit);
+      leftLegRef.current.rotation.x = bike > 0.1 ? -0.92 : THREE.MathUtils.lerp(legSwing, -1.32, sit);
+      leftLegRef.current.rotation.z = bike > 0.1 ? 0.22 : 0;
     }
     if (rightLegRef.current) {
-      rightLegRef.current.rotation.x = THREE.MathUtils.lerp(-legSwing, -1.28, sit);
+      rightLegRef.current.rotation.x = bike > 0.1 ? -0.92 : THREE.MathUtils.lerp(-legSwing, -1.32, sit);
+      rightLegRef.current.rotation.z = bike > 0.1 ? -0.22 : 0;
     }
 
     const steerTilt = (anim.steerAngle || 0) * 0.42;
     if (leftArmRef.current) {
-      leftArmRef.current.rotation.x = THREE.MathUtils.lerp(-armSwing, -1.04 + steerTilt, sit);
-      leftArmRef.current.rotation.z = THREE.MathUtils.lerp(0.08, -0.15, sit);
+      leftArmRef.current.rotation.x = bike > 0.1 ? -1.42 + steerTilt * 0.45 : THREE.MathUtils.lerp(-armSwing, -1.38 + steerTilt, sit);
+      leftArmRef.current.rotation.z = bike > 0.1 ? -0.14 : THREE.MathUtils.lerp(0.08, -0.16, sit);
     }
     if (rightArmRef.current) {
-      rightArmRef.current.rotation.x = THREE.MathUtils.lerp(armSwing, -1.04 - steerTilt, sit);
-      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(-0.08, 0.15, sit);
+      rightArmRef.current.rotation.x = bike > 0.1 ? -1.42 - steerTilt * 0.45 : THREE.MathUtils.lerp(armSwing, -1.38 - steerTilt, sit);
+      rightArmRef.current.rotation.z = bike > 0.1 ? 0.14 : THREE.MathUtils.lerp(-0.08, 0.16, sit);
     }
     if (headRef.current) {
-      // Natural gentle head turn toward steering direction when driving, subtle breathing glance while standing
       headRef.current.rotation.y =
-        sit * (anim.steerAngle || 0) * 0.55 + (1 - sit) * Math.sin(t * 0.65) * 0.1;
-      headRef.current.rotation.x = (1 - sit) * Math.sin(t * 1.1) * 0.025;
+        (sit + bike) * (anim.steerAngle || 0) * 0.55 + (1 - sit) * (1 - bike) * Math.sin(t * 0.65) * 0.1;
+      headRef.current.rotation.x = bike > 0.1 ? -0.42 : (1 - sit) * Math.sin(t * 1.1) * 0.025;
     }
   });
 
@@ -262,8 +276,8 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
           <meshStandardMaterial color={suitColor} roughness={0.68} metalness={0.04} />
         </mesh>
         {/* Crisp white dress shirt V-front tucked neatly behind notched blazer lapels */}
-        <mesh position={[0, 1.29, 0.142]}>
-          <boxGeometry args={[0.155, 0.25, 0.065]} />
+        <mesh position={[0, 1.29, 0.152]}>
+          <boxGeometry args={[0.155, 0.25, 0.048]} />
           <meshStandardMaterial color="#f1f5f9" roughness={0.62} />
         </mesh>
         {/* Folded white collar flaps hugging neck cleanly */}
@@ -277,23 +291,23 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
             <meshStandardMaterial color="#f8fafc" roughness={0.58} />
           </mesh>
         ))}
-        {/* Charcoal silk tie knot & tapered blade */}
-        <mesh position={[0, 1.41, 0.172]}>
-          <octahedronGeometry args={[0.025, 1]} />
+        {/* Charcoal silk tie knot & tapered blade cleanly proud of shirt */}
+        <mesh position={[0, 1.41, 0.184]}>
+          <octahedronGeometry args={[0.024, 1]} />
           <meshStandardMaterial color="#1f2937" roughness={0.4} metalness={0.12} />
         </mesh>
-        <mesh position={[0, 1.22, 0.176]} rotation={[-0.03, 0, 0]}>
-          <boxGeometry args={[0.04, 0.32, 0.016]} />
+        <mesh position={[0, 1.22, 0.186]}>
+          <boxGeometry args={[0.038, 0.31, 0.014]} />
           <meshStandardMaterial color="#1f2937" roughness={0.44} metalness={0.1} />
         </mesh>
         {/* Sculpted angled blazer lapels creating authentic V-neck suit opening */}
         {[-0.088, 0.088].map((lx) => (
           <mesh
             key={lx}
-            position={[lx, 1.28, 0.16]}
+            position={[lx, 1.28, 0.169]}
             rotation={[0.04, lx > 0 ? -0.22 : 0.22, lx > 0 ? -0.3 : 0.3]}
           >
-            <boxGeometry args={[0.072, 0.28, 0.034]} />
+            <boxGeometry args={[0.072, 0.28, 0.032]} />
             <meshStandardMaterial color="#13223e" roughness={0.62} />
           </mesh>
         ))}
@@ -341,55 +355,30 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
             </mesh>
           ))}
 
-          {/* Sculpted 3D Rear/Side Faded Hair Cap + Layered Swept Quiff matching image.png */}
-          <mesh position={[0, 0.028, -0.028]}>
-            <sphereGeometry args={[0.146, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
+          {/* Natural Compact 3D Rear/Crown Hair Cap blending smoothly with Ashis's real photo */}
+          <mesh position={[0, 0.036, -0.022]}>
+            <sphereGeometry args={[0.136, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.56]} />
             <meshStandardMaterial color={hairColor} roughness={0.8} />
           </mesh>
-          {/* Back hairline taper */}
-          <mesh position={[0, -0.02, -0.088]}>
-            <sphereGeometry args={[0.118, 16, 12]} />
-            <meshStandardMaterial color={hairColor} roughness={0.84} />
+          <mesh position={[0, -0.008, -0.036]}>
+            <sphereGeometry args={[0.122, 18, 14]} />
+            <meshStandardMaterial color={hairColor} roughness={0.82} />
           </mesh>
-          {/* Side fade locks */}
-          {[-0.12, 0.12].map((hx) => (
-            <mesh key={hx} position={[hx, 0.048, 0.015]} rotation={[0.15, 0, hx > 0 ? -0.22 : 0.22]}>
-              <capsuleGeometry args={[0.026, 0.075, 5, 8]} />
-              <meshStandardMaterial color={hairColor} roughness={0.82} />
-            </mesh>
-          ))}
-          {/* Signature wavy side-swept top quiff (matching Picture1.jpg volume & sweep) */}
-          <mesh position={[-0.012, 0.138, 0.042]} rotation={[0.28, -0.12, -0.28]} castShadow>
-            <capsuleGeometry args={[0.056, 0.115, 8, 14]} />
+          {/* Broad subtle front hair volume tucked flush into crown (no topknot silhouette from behind!) */}
+          <mesh position={[0, 0.098, 0.056]} rotation={[0.18, 0, 0]} scale={[1.38, 0.62, 0.85]} castShadow>
+            <sphereGeometry args={[0.068, 14, 10]} />
             <meshStandardMaterial color={hairColor} roughness={0.76} />
           </mesh>
-          <mesh position={[0.038, 0.148, 0.055]} rotation={[0.38, 0.18, -0.45]} castShadow>
-            <capsuleGeometry args={[0.048, 0.095, 8, 12]} />
-            <meshStandardMaterial color="#1d1b20" roughness={0.72} />
-          </mesh>
 
-          {/* 3D Rectangular Black Eyeglass Temple Arms & Subtle Blue-AR Lens Sheen */}
-          {[-0.098, 0.098].map((tx) => (
+          {/* Subtle black eyeglass side temple arms tucked neatly behind ears (no floating double lenses!) */}
+          {[-0.122, 0.122].map((tx) => (
             <mesh
               key={tx}
-              position={[tx * 1.12, 0.012, 0.052]}
-              rotation={[0.02, tx > 0 ? 0.22 : -0.22, 0]}
+              position={[tx, 0.012, 0.032]}
+              rotation={[0.04, tx > 0 ? 0.08 : -0.08, 0]}
             >
-              <boxGeometry args={[0.008, 0.01, 0.135]} />
+              <boxGeometry args={[0.008, 0.01, 0.11]} />
               <meshStandardMaterial color="#111318" roughness={0.28} metalness={0.4} />
-            </mesh>
-          ))}
-          {[-0.045, 0.045].map((lx) => (
-            <mesh key={lx} position={[lx, 0.012, 0.142]}>
-              <planeGeometry args={[0.058, 0.034]} />
-              <meshPhysicalMaterial
-                color="#93c5fd"
-                transparent
-                opacity={0.14}
-                roughness={0.05}
-                metalness={0.2}
-                depthWrite={false}
-              />
             </mesh>
           ))}
         </group>
@@ -430,8 +419,8 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
           </mesh>
         </group>
 
-        {/* ==================== SLIM NAVY TROUSERS & POLISHED OXFORD SHOES ==================== */}
-        <group ref={leftLegRef} position={[0.095, 0.87, 0]}>
+        {/* ==================== SLIM NAVY TROUSERS & POLISHED OXFORD SHOES (soles flush at y=0) ==================== */}
+        <group ref={leftLegRef} position={[0.095, 0.819, 0]}>
           <mesh position={[0, -0.38, 0]} castShadow>
             <capsuleGeometry args={[0.076, 0.62, 6, 14]} />
             <meshStandardMaterial color={trouserColor} roughness={0.72} />
@@ -441,7 +430,7 @@ export function DriverAvatar3D({ avatarRef, animStateRef }) {
             <meshStandardMaterial color="#0b0d11" roughness={0.28} metalness={0.18} />
           </mesh>
         </group>
-        <group ref={rightLegRef} position={[-0.095, 0.87, 0]}>
+        <group ref={rightLegRef} position={[-0.095, 0.819, 0]}>
           <mesh position={[0, -0.38, 0]} castShadow>
             <capsuleGeometry args={[0.076, 0.62, 6, 14]} />
             <meshStandardMaterial color={trouserColor} roughness={0.72} />

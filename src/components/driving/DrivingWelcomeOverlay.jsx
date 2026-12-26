@@ -11,6 +11,7 @@ export function DrivingWelcomeOverlay({
   experiencePhase,
   autoTourActive,
   gameComplete,
+  vehicleType = "car",
   onSitInside,
   onStartAutoTour,
   onExploreOnFoot,
@@ -157,14 +158,19 @@ export function DrivingWelcomeOverlay({
   }
 
   if (experiencePhase === "boarding" || experiencePhase === "reboarding" || experiencePhase === "exiting") {
+    const isBike = vehicleType === "bike";
     return (
       <div className="pointer-events-none fixed inset-x-0 bottom-6 z-20 flex justify-center px-4">
         <div className="rounded-full border border-sky-400/35 bg-slate-950/85 px-5 py-2 font-mono text-xs font-semibold text-sky-200 shadow-lg backdrop-blur-md">
           {experiencePhase === "exiting"
-            ? "Opening driver door & stepping out..."
+            ? isBike
+              ? "Stepping off AKM RR-1000 Superbike..."
+              : "Opening driver door & stepping out..."
             : autoTourActive
-              ? "Auto-Tour: Boarding car & engaging autopilot..."
-              : "Opening driver door & taking the wheel..."}
+              ? `Auto-Tour: ${isBike ? "Mounting Superbike" : "Boarding car"} & engaging autopilot...`
+              : isBike
+                ? "Mounting AKM RR-1000 Superbike..."
+                : "Opening driver door & taking the wheel..."}
         </div>
       </div>
     );

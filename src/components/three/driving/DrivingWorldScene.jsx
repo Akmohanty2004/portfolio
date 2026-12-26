@@ -14,6 +14,7 @@ import {
   sampleVehicleGroundY,
 } from "../../../constants/drivingWorldData";
 import { SportsCar3D } from "./SportsCar3D";
+import { Superbike3D } from "./Superbike3D";
 import { DriverAvatar3D } from "./DriverAvatar3D";
 import { OpenWorldTerrain } from "./OpenWorldTerrain";
 import { InstancedWorldProps } from "./InstancedWorldProps";
@@ -116,6 +117,7 @@ function SimulationController({
   modalOpen,
   graphicsQuality,
   seasonMode,
+  vehicleType = "car",
   activeDestId,
   activeSkill,
   autoTourActive,
@@ -142,7 +144,13 @@ function SimulationController({
 }) {
   const { camera } = useThree();
   const carRef = useRef(null);
+  const bikeRef = useRef(null);
+  const bikeRiderRef = useRef(null);
   const avatarRef = useRef(null);
+  const vehicleTypeRef = useRef(vehicleType);
+  useEffect(() => {
+    vehicleTypeRef.current = vehicleType;
+  }, [vehicleType]);
 
   const timeOfDayRef = useRef(0.18);
   const seasonStateRef = useRef({
@@ -192,6 +200,14 @@ function SimulationController({
   const avatarAnimRef = useRef({
     visible: true,
     sitAmount: 0,
+    bikeAmount: 0,
+    walkSpeed: 0,
+    steerAngle: 0,
+  });
+  const bikeRiderAnimRef = useRef({
+    visible: false,
+    sitAmount: 0,
+    bikeAmount: 1,
     walkSpeed: 0,
     steerAngle: 0,
   });
@@ -444,7 +460,7 @@ function SimulationController({
 
     timeOfDayRef.current = THREE.MathUtils.lerp(
       timeOfDayRef.current,
-      st.rain * 0.55 + st.snow * 0.25 + (st.activeKey === "summer" ? 0.35 : 0.14),
+      st.rain * 0.58 + st.snow * 0.24 + (st.activeKey === "summer" ? 0.16 : 0.12),
       1 - Math.exp(-2 * dt)
     );
 
@@ -737,8 +753,14 @@ function SimulationController({
       focusPosRef.current.set(c.x, c.y, c.z);
       audioEngine?.updateTelemetry({ activeCar: true, absSpeedKmh: 0, throttle: 0, driftIntensity: 0 });
     } else if (experiencePhase === "driving") {
-      avatarAnimRef.current.visible = cameraView !== "cockpit";
-      avatarAnimRef.current.sitAmount = 1;
+      const isBike = vehicleTypeRef.current === "bike";
+      avatarAnimRef.current.visible = !isBike && cameraView !== "cockpit";
+      avatarAnimRef.current.sitAmount = isBike ? 0 : 1;
+      avatarAnimRef.current.bikeAmount = 0;
+      bikeRiderAnimRef.current.visible = isBike && cameraView !== "cockpit";
+      bikeRiderAnimRef.current.sitAmount = 0;
+      bikeRiderAnimRef.current.bikeAmount = 1;
+      bikeRiderAnimRef.current.steerAngle = c.steer;
       tel.doorOpen = 0;
       tel.occupied = true;
 
@@ -881,27 +903,27 @@ function SimulationController({
         }
       }
 
-      // Steering with realistic self-centering & speed dampening
-      const maxSteer = 0.52;
+      // Vehicle dynamics: GT Supercar vs 1000cc Sport Superbike
+      const maxSteer = isBike ? 0.56 : 0.52;
       const targetSteer = steerInput * maxSteer;
-      c.steer = THREE.MathUtils.lerp(c.steer, targetSteer, 1 - Math.exp(-8.5 * dt));
+      c.steer = THREE.MathUtils.lerp(c.steer, targetSteer, 1 - Math.exp(-(isBike ? 11 : 8.5) * dt));
 
       // Acceleration, natural rolling friction, brake & reverse
       const prevSpeed = c.speed;
       if (throttle > 0) {
-        c.speed += 20.5 * throttle * dt;
+        c.speed += (isBike ? 29.0 : 20.5) * throttle * dt;
       }
       if (brakeRev > 0) {
         if (c.speed > 0.8) {
-          c.speed -= 34 * dt; // Strong responsive brakes
+          c.speed -= (isBike ? 38 : 34) * dt;
         } else {
-          c.speed -= 12 * dt; // Reverse gear
+          c.speed -= (isBike ? 7.5 : 12) * dt;
         }
       }
       if (handbrake) {
         c.speed *= Math.exp(-5.8 * dt);
       } else if (!throttle && !brakeRev) {
-        c.speed *= Math.exp(-1.15 * dt); // Smooth aerodynamic coast
+        c.speed *= Math.exp(-1.15 * dt);
       }
 
       // Check destination proximity + collect section Key + optional gentle arrival slow-down (only in manual mode)
@@ -942,13 +964,13 @@ function SimulationController({
         }
       }
 
-      c.speed = THREE.MathUtils.clamp(c.speed, -11.5, 38.0);
+      c.speed = THREE.MathUtils.clamp(c.speed, isBike ? -7.0 : -11.5, isBike ? 52.0 : 38.0);
       if (Math.abs(c.speed) < 0.04 && !throttle && !brakeRev) c.speed = 0;
 
       // Bicycle kinematic steering (handles forward & reverse realistically)
       const speedNorm = Math.min(1, Math.abs(c.speed) / 4.5);
-      const speedAtten = 1 / (1 + Math.abs(c.speed) * 0.025);
-      const yawRate = c.steer * 1.95 * speedNorm * speedAtten * (c.speed >= -0.05 ? 1 : -1);
+      const speedAtten = 1 / (1 + Math.abs(c.speed) * (isBike ? 0.022 : 0.025));
+      const yawRate = c.steer * (isBike ? 2.38 : 1.95) * speedNorm * speedAtten * (c.speed >= -0.05 ? 1 : -1);
       c.yaw += yawRate * dt;
 
       const fwdX = Math.sin(c.yaw);
@@ -958,7 +980,7 @@ function SimulationController({
 
       const rawNextX = c.x + fwdX * c.speed * dt;
       const rawNextZ = c.z + fwdZ * c.speed * dt;
-      const resolved = resolveWorldCollisions(rawNextX, rawNextZ, 2.05, garageUnlocked);
+      const resolved = resolveWorldCollisions(rawNextX, rawNextZ, isBike ? 1.05 : 2.05, garageUnlocked);
       lastCollisionRef.current = resolved.collided;
       c.x = resolved.x;
       c.z = resolved.z;
@@ -969,26 +991,29 @@ function SimulationController({
         }
       }
 
-      // Ground terrain elevation (plus pavement slab thickness on flat roads/plazas so tires never sink) & slope alignment
+      // Ground terrain elevation (plus smooth pavement deck ramp) & slope alignment
       c.y = sampleVehicleGroundY(c.x, c.z);
       const roadMetric = distanceToRoad(c.x, c.z);
       const yF = sampleOpenWorldTerrainY(c.x + fwdX * 1.6, c.z + fwdZ * 1.6);
       const yB = sampleOpenWorldTerrainY(c.x - fwdX * 1.6, c.z - fwdZ * 1.6);
       const slopePitch = Math.atan2(yB - yF, 3.2);
 
-      // Suspension squat / dive / body roll
+      // Single clean pitch path (slope on root, dynamic squat/dive smoothed inside chassis/bike!)
       const accel = (c.speed - prevSpeed) / Math.max(dt, 0.001);
-      const targetDynPitch = THREE.MathUtils.clamp(-accel * 0.0022, -0.045, 0.045);
-      const targetDynRoll = THREE.MathUtils.clamp(c.steer * c.speed * 0.0055, -0.075, 0.075);
-      c.pitch = THREE.MathUtils.lerp(c.pitch, slopePitch + targetDynPitch, 1 - Math.exp(-8 * dt));
-      c.roll = THREE.MathUtils.lerp(c.roll, targetDynRoll, 1 - Math.exp(-8 * dt));
+      const targetDynPitch = THREE.MathUtils.clamp(-accel * (isBike ? 0.0028 : 0.0022), -0.055, 0.055);
+      // Motorcycle leans INWARD into turns (negative Z under +Z fwd / +X left YXZ); car rolls slightly outward
+      const targetDynRoll = isBike
+        ? THREE.MathUtils.clamp(-c.steer * c.speed * 0.0155, -0.58, 0.58)
+        : THREE.MathUtils.clamp(c.steer * c.speed * 0.0055, -0.075, 0.075);
+      c.pitch = THREE.MathUtils.lerp(c.pitch, slopePitch, 1 - Math.exp(-8 * dt));
+      tel.pitch = THREE.MathUtils.lerp(tel.pitch || 0, targetDynPitch, 1 - Math.exp(-10 * dt));
+      c.roll = THREE.MathUtils.lerp(c.roll, targetDynRoll, 1 - Math.exp(-(isBike ? 9.5 : 8) * dt));
 
       const offRoad = roadMetric.dist > 6.5;
       const bumpAmp = offRoad ? 0.025 : 0.005;
       tel.suspBounce = Math.sin(t * (10 + Math.abs(c.speed) * 0.6)) * bumpAmp * Math.min(1, Math.abs(c.speed) / 6);
       tel.speedMs = c.speed;
       tel.steerAngle = c.steer;
-      tel.pitch = targetDynPitch;
       tel.roll = c.roll;
       tel.braking = (brakeRev > 0 && c.speed > 0.2) || handbrake;
       tel.reversing = c.speed < -0.25;
@@ -1015,10 +1040,12 @@ function SimulationController({
         const lookYaw = THREE.MathUtils.clamp(orb.yawOffset, -1.85, 1.85);
         const lookPitch = THREE.MathUtils.clamp(orb.pitchOffset - 0.16, -0.35, 0.55);
         const viewYaw = c.yaw + lookYaw;
+        const eyeSide = isBike ? 0 : sideX * 0.42;
+        const eyeSideZ = isBike ? 0 : sideZ * 0.42;
         camera.position.set(
-          c.x + sideX * 0.42 - fwdX * 0.16,
-          c.y + 1.07 + tel.suspBounce,
-          c.z + sideZ * 0.42 - fwdZ * 0.16
+          c.x + eyeSide - fwdX * (isBike ? 0.05 : 0.16),
+          c.y + (isBike ? 1.38 : 1.09) + tel.suspBounce,
+          c.z + eyeSideZ - fwdZ * (isBike ? 0.05 : 0.16)
         );
         camera.lookAt(
           camera.position.x + Math.sin(viewYaw) * Math.cos(lookPitch) * 14,
@@ -1070,6 +1097,7 @@ function SimulationController({
         absSpeedKmh: kmh,
         throttle,
         driftIntensity: driftInt,
+        vehicleType: vehicleTypeRef.current,
       });
 
       checkSkillProximity(c.x, c.z, t, nearbySkillRef, onActiveSkillChange);
@@ -1098,7 +1126,8 @@ function SimulationController({
         w.speed = 0;
       }
       w.y = sampleOpenWorldTerrainY(w.x, w.z);
-      avatarAnimRef.current = { visible: true, sitAmount: 0, walkSpeed: w.speed, steerAngle: 0 };
+      avatarAnimRef.current = { visible: true, sitAmount: 0, bikeAmount: 0, walkSpeed: w.speed, steerAngle: 0 };
+      bikeRiderAnimRef.current.visible = false;
 
       const { nearbyDest } = evaluateDestinationProximity(w.x, w.z, lastArrivalCooldownRef.current);
       if (nearbyDest) {
@@ -1126,10 +1155,17 @@ function SimulationController({
       checkSkillProximity(w.x, w.z, t, nearbySkillRef, onActiveSkillChange);
     }
 
-    // 3. Apply transforms to Car & Avatar scene nodes
+    // 3. Apply transforms to active Car / Superbike & Avatar scene nodes
+    const isBikeNow = vehicleTypeRef.current === "bike";
     if (carRef.current) {
+      carRef.current.visible = !isBikeNow;
       carRef.current.position.set(c.x, c.y, c.z);
       carRef.current.rotation.set(c.pitch, c.yaw, 0, "YXZ");
+    }
+    if (bikeRef.current) {
+      bikeRef.current.visible = isBikeNow;
+      bikeRef.current.position.set(c.x, c.y, c.z);
+      bikeRef.current.rotation.set(c.pitch, c.yaw, 0, "YXZ");
     }
     if (avatarRef.current) {
       avatarRef.current.position.set(w.x, w.y, w.z);
@@ -1141,7 +1177,8 @@ function SimulationController({
     if (nowMs - lastHudEmitRef.current > 110) {
       lastHudEmitRef.current = nowMs;
       const kmh = Math.round(Math.abs(c.speed) * 3.6);
-      const gear = c.speed < -0.3 ? "R" : kmh < 2 ? "N" : String(Math.min(6, 1 + Math.floor(kmh / 22)));
+      const gearStep = isBikeNow ? 31 : 22;
+      const gear = c.speed < -0.3 ? "R" : kmh < 2 ? "N" : String(Math.min(6, 1 + Math.floor(kmh / gearStep)));
       const nearCarDist = Math.hypot(w.x - c.x, w.z - c.z);
       onHudTick?.({
         x: experiencePhase === "on_foot" ? w.x : c.x,
@@ -1156,15 +1193,54 @@ function SimulationController({
     }
   });
 
+  const envIsOvercast = seasonMode === "rain" || seasonMode === "winter";
+
   return (
     <>
-      <Environment resolution={256} frames={1}>
-        <Lightformer form="rect" intensity={2.5} color="#fff7ed" position={[18, 28, -16]} scale={[42, 16, 1]} />
-        <Lightformer form="rect" intensity={2.1} color="#c5e3f8" position={[-28, 18, 22]} scale={[36, 12, 1]} />
-        <Lightformer form="rect" intensity={1.4} color="#fde6be" position={[0, 6, -34]} scale={[54, 8, 1]} />
-        <Lightformer form="rect" intensity={1.1} color="#dbeafe" position={[30, 12, 16]} scale={[32, 10, 1]} />
-        <Lightformer form="ring" intensity={1.4} color="#fef3c7" position={[0, 34, 0]} scale={[22, 22, 1]} />
-        <Lightformer form="rect" intensity={0.85} color="#8e97a3" position={[0, -6, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[48, 48, 1]} />
+      <Environment key={envIsOvercast ? "overcast" : "sunny"} resolution={256} frames={1}>
+        <Lightformer
+          form="rect"
+          intensity={envIsOvercast ? 1.5 : 2.5}
+          color={envIsOvercast ? "#c8d6e6" : "#fff7ed"}
+          position={[18, 28, -16]}
+          scale={[42, 16, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={envIsOvercast ? 1.35 : 2.1}
+          color={envIsOvercast ? "#9bb2cc" : "#c5e3f8"}
+          position={[-28, 18, 22]}
+          scale={[36, 12, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={envIsOvercast ? 0.7 : 1.4}
+          color={envIsOvercast ? "#b8c4d4" : "#fde6be"}
+          position={[0, 6, -34]}
+          scale={[54, 8, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={envIsOvercast ? 0.9 : 1.1}
+          color={envIsOvercast ? "#cbd5e1" : "#dbeafe"}
+          position={[30, 12, 16]}
+          scale={[32, 10, 1]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={envIsOvercast ? 0.85 : 1.4}
+          color={envIsOvercast ? "#e2e8f0" : "#fef3c7"}
+          position={[0, 34, 0]}
+          scale={[22, 22, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={envIsOvercast ? 0.55 : 0.85}
+          color={envIsOvercast ? "#64748b" : "#8e97a3"}
+          position={[0, -6, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={[48, 48, 1]}
+        />
       </Environment>
 
       <DynamicSunLighting
@@ -1178,6 +1254,7 @@ function SimulationController({
         seasonStateRef={seasonStateRef}
         focusPosRef={focusPosRef}
         carPhysRef={carPhys}
+        vehicleTypeRef={vehicleTypeRef}
         graphicsQuality={graphicsQuality}
       />
       <InstancedWorldProps
@@ -1204,6 +1281,11 @@ function SimulationController({
         garageOpenProgressRef={garageOpenProgressRef}
       />
       <SportsCar3D carRef={carRef} telemetryRef={telemetryRef} timeOfDayRef={timeOfDayRef} />
+      <Superbike3D bikeRef={bikeRef} telemetryRef={telemetryRef} timeOfDayRef={timeOfDayRef}>
+        <group position={[0, 0.08, -0.26]}>
+          <DriverAvatar3D avatarRef={bikeRiderRef} animStateRef={bikeRiderAnimRef} />
+        </group>
+      </Superbike3D>
       <DriverAvatar3D avatarRef={avatarRef} animStateRef={avatarAnimRef} />
     </>
   );
@@ -1271,6 +1353,7 @@ export const DrivingWorldScene = memo(function DrivingWorldScene({
   modalOpen,
   graphicsQuality,
   seasonMode,
+  vehicleType = "car",
   activeDestId,
   activeSkill,
   autoTourActive,
@@ -1390,6 +1473,7 @@ export const DrivingWorldScene = memo(function DrivingWorldScene({
               modalOpen={modalOpen}
               graphicsQuality={graphicsQuality}
               seasonMode={seasonMode}
+              vehicleType={vehicleType}
               activeDestId={activeDestId}
               activeSkill={activeSkill}
               autoTourActive={autoTourActive}

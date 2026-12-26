@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
+import { sampleOpenWorldTerrainY } from "../../../constants/drivingWorldData";
 import {
   createMistPuffTexture,
   createPetalTexture,
@@ -37,7 +38,13 @@ function buildPointCloud(count, boxX, boxY, boxZ, seedOffset) {
  * - Tire Spray & Snow Dust Wake: billowing translucent mist behind rear wheels while driving
  * - Spring Blossom Petals & Summer Golden Sunlit Dust Motes
  */
-export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, graphicsQuality }) {
+export function WeatherEffects3D({
+  seasonStateRef,
+  focusPosRef,
+  carPhysRef,
+  vehicleTypeRef,
+  graphicsQuality,
+}) {
   const { camera } = useThree();
   const rainGroupRef = useRef(null);
   const rainLinesRef = useRef(null);
@@ -207,7 +214,6 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
         }
         const fx = focusPosRef?.current?.x || 0;
         const fz = focusPosRef?.current?.z || 0;
-        const fy = (focusPosRef?.current?.y || 0.048) + 0.025;
         const rList = rippleStateRef.current;
         for (let i = 0; i < rList.length; i++) {
           const r = rList[i];
@@ -217,8 +223,11 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
             r.ox = (seeded(t * 31 + i * 13) - 0.5) * 44;
             r.oz = (seeded(t * 17 + i * 29) - 0.5) * 44;
           }
-          const sc = 0.25 + r.age * 1.15;
-          tmpDummy.position.set(fx + r.ox, fy, fz + r.oz);
+          const rx = fx + r.ox;
+          const rz = fz + r.oz;
+          const ry = Math.max(-0.8, sampleOpenWorldTerrainY(rx, rz)) + 0.06;
+          const sc = (0.25 + r.age * 1.15) * Math.max(0.01, 1 - Math.pow(r.age, 3));
+          tmpDummy.position.set(rx, ry, rz);
           tmpDummy.rotation.set(-Math.PI / 2, 0, r.age * 1.2);
           tmpDummy.scale.set(sc, sc, 1);
           tmpDummy.updateMatrix();
@@ -270,9 +279,9 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
       attr.needsUpdate = true;
     };
 
-    updateSnowLayer(snowFarRef, snowFarMatRef, snowFar, snowFarCount, 110, 34, 110, 1.9, 0.72, 0.58);
-    updateSnowLayer(snowMidRef, snowMidMatRef, snowMid, snowMidCount, 76, 28, 76, 2.8, 1.0, 0.88);
-    updateSnowLayer(snowNearRef, snowNearMatRef, snowNear, snowNearCount, 42, 20, 42, 3.6, 1.35, 0.92);
+    updateSnowLayer(snowFarRef, snowFarMatRef, snowFar, snowFarCount, 110, 34, 110, 1.9, 0.72, 0.42);
+    updateSnowLayer(snowMidRef, snowMidMatRef, snowMid, snowMidCount, 76, 28, 76, 2.8, 1.0, 0.68);
+    updateSnowLayer(snowNearRef, snowNearMatRef, snowNear, snowNearCount, 42, 20, 42, 3.6, 1.35, 0.72);
 
     // 4. Spring Blossom Petals
     if (petalRef.current) {
@@ -342,18 +351,21 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
           const sideZ = -Math.sin(cp.yaw);
           const fwdX = Math.sin(cp.yaw);
           const fwdZ = Math.cos(cp.yaw);
-          [-0.86, 0.86].forEach((wheelSide) => {
+          const isBike = vehicleTypeRef?.current === "bike";
+          const wheels = isBike ? [0] : [-0.86, 0.86];
+          const rearDist = isBike ? 0.85 : 1.55;
+          wheels.forEach((wheelSide) => {
             const p = wakePool.current[wakeCursor.current % wakePool.current.length];
             wakeCursor.current += 1;
-            p.x = cp.x + sideX * wheelSide - fwdX * 1.55;
+            p.x = cp.x + sideX * wheelSide - fwdX * rearDist;
             p.y = cp.y + 0.25;
-            p.z = cp.z + sideZ * wheelSide - fwdZ * 1.55;
+            p.z = cp.z + sideZ * wheelSide - fwdZ * rearDist;
             p.vx = -fwdX * spd * 0.12 + (Math.random() - 0.5) * 0.8;
             p.vy = 0.85 + Math.random() * 0.9;
             p.vz = -fwdZ * spd * 0.12 + (Math.random() - 0.5) * 0.8;
             p.life = 0;
             p.maxLife = 0.58 + Math.random() * 0.24;
-            p.size = 0.55 + Math.min(1.2, spd * 0.032);
+            p.size = 0.45 + Math.min(1.0, spd * 0.028);
           });
         }
       }
@@ -367,10 +379,10 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
           p.y += p.vy * dt;
           p.z += p.vz * dt;
           const u = p.life / p.maxLife;
-          const sc = p.size * (0.65 + u * 1.9);
+          const sc = p.size * (0.55 + u * 1.6) * Math.max(0.01, 1 - u * u);
           tmpDummy.position.set(p.x, p.y, p.z);
           tmpDummy.quaternion.copy(camera.quaternion);
-          tmpDummy.scale.setScalar(sc * (1 - u * 0.35));
+          tmpDummy.scale.setScalar(sc);
           tmpDummy.updateMatrix();
         } else {
           tmpDummy.position.set(0, -100, 0);
@@ -424,7 +436,7 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
           ref={snowFarMatRef}
           map={textures.flakeBokeh}
           color="#eef5fc"
-          size={0.34}
+          size={0.18}
           transparent
           opacity={0}
           depthWrite={false}
@@ -435,7 +447,7 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
           ref={snowMidMatRef}
           map={textures.flakeDendrite}
           color="#ffffff"
-          size={0.62}
+          size={0.30}
           transparent
           opacity={0}
           depthWrite={false}
@@ -446,7 +458,7 @@ export function WeatherEffects3D({ seasonStateRef, focusPosRef, carPhysRef, grap
           ref={snowNearMatRef}
           map={textures.flakeStar}
           color="#ffffff"
-          size={0.94}
+          size={0.44}
           transparent
           opacity={0}
           depthWrite={false}

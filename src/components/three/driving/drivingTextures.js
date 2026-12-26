@@ -168,7 +168,8 @@ export function createGrassPbrMaps(repeat = 72) {
   b.height = S;
   const bCtx = b.getContext("2d");
 
-  ctx.fillStyle = "#7a8d68"; // Neutral luminance so terrain vertex colors control true tone
+  // Bright neutral luminance so sunlit vertex colors control vibrant meadow greens without muddy dark multiplication
+  ctx.fillStyle = "#c2cca8";
   ctx.fillRect(0, 0, S, S);
   bCtx.fillStyle = "#808080";
   bCtx.fillRect(0, 0, S, S);
@@ -183,10 +184,10 @@ export function createGrassPbrMaps(repeat = 72) {
     g.addColorStop(
       0,
       tone > 0.62
-        ? "rgba(182,196,158,0.22)"
+        ? "rgba(225,236,192,0.28)"
         : tone > 0.3
-          ? "rgba(86,102,72,0.22)"
-          : "rgba(136,128,96,0.16)"
+          ? "rgba(132,150,104,0.26)"
+          : "rgba(182,174,132,0.18)"
     );
     g.addColorStop(1, "rgba(0,0,0,0)");
     ctx.fillStyle = g;
@@ -298,16 +299,30 @@ export function createBarkPbrMaps() {
   bCtx.fillStyle = "#808080";
   bCtx.fillRect(0, 0, W, H);
 
-  for (let i = 0; i < 320; i++) {
-    const x = seeded(i * 4 + 1) * W;
-    const y = seeded(i * 4 + 2) * H;
-    const h = 28 + seeded(i * 4 + 3) * 115;
-    const w = 1.6 + seeded(i * 4 + 4) * 5.2;
+  for (let i = 0; i < 240; i++) {
+    let x = seeded(i * 4 + 1) * W;
+    let y = seeded(i * 4 + 2) * H;
+    const steps = 6 + Math.floor(seeded(i * 4 + 3) * 7);
+    const w = 1.8 + seeded(i * 4 + 4) * 4.8;
     const dark = seeded(i * 7) > 0.45;
-    ctx.fillStyle = dark ? "rgba(22, 13, 8, 0.58)" : "rgba(124, 92, 68, 0.36)";
-    ctx.fillRect(x, y, w, h);
-    bCtx.fillStyle = dark ? "rgba(38, 38, 38, 0.65)" : "rgba(204, 204, 204, 0.55)";
-    bCtx.fillRect(x, y, w, h);
+    ctx.strokeStyle = dark ? "rgba(22, 13, 8, 0.56)" : "rgba(132, 98, 72, 0.38)";
+    bCtx.strokeStyle = dark ? "rgba(38, 38, 38, 0.68)" : "rgba(208, 208, 208, 0.56)";
+    ctx.lineWidth = w;
+    bCtx.lineWidth = w;
+    ctx.lineCap = "round";
+    bCtx.lineCap = "round";
+    ctx.beginPath();
+    bCtx.beginPath();
+    ctx.moveTo(x, y);
+    bCtx.moveTo(x, y);
+    for (let s = 0; s < steps; s++) {
+      x += (seeded(i * 19 + s * 7) - 0.5) * 9;
+      y += 10 + seeded(i * 23 + s * 5) * 14;
+      ctx.lineTo(x, y);
+      bCtx.lineTo(x, y);
+    }
+    ctx.stroke();
+    bCtx.stroke();
   }
 
   for (let i = 0; i < 70; i++) {
@@ -874,8 +889,11 @@ export function createRockSurfaceTexture() {
 /**
  * Alpha-cutout scalloped pine spruce bough texture so pine silhouettes look feathery & organic.
  */
+/**
+ * Lush alpha-cutout conifer pine bough spray texture (dense overlapping feathery needles that preserve mipmap coverage).
+ */
 export function createPineSprigAlphaTexture() {
-  const S = 256;
+  const S = 512;
   const canvas = document.createElement("canvas");
   canvas.width = S;
   canvas.height = S;
@@ -883,34 +901,93 @@ export function createPineSprigAlphaTexture() {
 
   const cx = S / 2;
   const cy = S / 2;
-  const branches = 16;
+  // Soft inner branch hub so core never shows gaps through mipmaps
+  ctx.fillStyle = "#173d23";
+  ctx.beginPath();
+  ctx.arc(cx, cy, 42, 0, Math.PI * 2);
+  ctx.fill();
+
+  const branches = 18;
   for (let b = 0; b < branches; b++) {
-    const ang = (b / branches) * Math.PI * 2 + (seeded(b * 7) - 0.5) * 0.2;
-    const len = 82 + seeded(b * 11 + 3) * 38;
-    for (let n = 0; n < 42; n++) {
-      const t = n / 42;
-      const dist = t * len;
+    const ang = (b / branches) * Math.PI * 2 + (seeded(b * 7) - 0.5) * 0.22;
+    const len = 172 + seeded(b * 11 + 3) * 68;
+    // Woody spine
+    ctx.strokeStyle = "#3b2c1e";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + Math.cos(ang) * len * 0.85, cy + Math.sin(ang) * len * 0.85);
+    ctx.stroke();
+
+    for (let n = 0; n < 38; n++) {
+      const t = n / 38;
+      const dist = 16 + t * len;
       const bx = cx + Math.cos(ang) * dist;
       const by = cy + Math.sin(ang) * dist;
-      const spread = (1 - t * 0.65) * 22;
+      const spread = (1 - t * 0.58) * 52 + 12;
       for (let side = -1; side <= 1; side += 2) {
-        const nAng = ang + side * (0.62 + seeded(n * 5 + b) * 0.32);
-        ctx.strokeStyle =
-          t > 0.65
-            ? "rgba(58, 128, 76, 0.94)"
-            : t > 0.3
-              ? "rgba(30, 82, 48, 0.96)"
-              : "rgba(16, 48, 28, 0.98)";
-        ctx.lineWidth = 3.1;
+        const nAng = ang + side * (0.58 + seeded(n * 5 + b) * 0.34);
+        const col =
+          t > 0.68
+            ? "rgba(66, 146, 78, 0.99)"
+            : t > 0.34
+              ? "rgba(38, 98, 52, 0.99)"
+              : "rgba(22, 62, 34, 0.99)";
+        ctx.fillStyle = col;
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.rotate(nAng);
         ctx.beginPath();
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + Math.cos(nAng) * spread, by + Math.sin(nAng) * spread);
-        ctx.stroke();
+        ctx.moveTo(0, -5);
+        ctx.quadraticCurveTo(spread * 0.55, -10, spread, 0);
+        ctx.quadraticCurveTo(spread * 0.55, 10, 0, 5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
     }
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.anisotropy = 8;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Dense botanical grass blade + wildflower tuft card texture for natural ground coverage.
+ */
+export function createGrassTuftTexture() {
+  const S = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext("2d");
+
+  for (let i = 0; i < 42; i++) {
+    const baseX = 36 + seeded(i * 7 + 1) * 184;
+    const h = 88 + seeded(i * 7 + 2) * 138;
+    const bend = (seeded(i * 7 + 3) - 0.5) * 74;
+    const w = 6 + seeded(i * 7 + 4) * 7;
+    const g = ctx.createLinearGradient(baseX, S, baseX + bend, S - h);
+    g.addColorStop(0, "#2c5426");
+    g.addColorStop(0.55, "#4c8a38");
+    g.addColorStop(1, seeded(i * 5) > 0.45 ? "#8ec44d" : "#6ca842");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(baseX - w * 0.5, S);
+    ctx.quadraticCurveTo(baseX + bend * 0.35, S - h * 0.55, baseX + bend, S - h);
+    ctx.quadraticCurveTo(baseX + bend * 0.35 + w * 0.4, S - h * 0.55, baseX + w * 0.5, S);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }

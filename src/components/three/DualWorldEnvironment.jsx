@@ -10,7 +10,7 @@ import {
   createMoonPbrMaps,
   createPineBoughTexture,
   createPromenadePbrMaps,
-  createRealisticEarthTexture,
+  createRealisticEarthMaps,
   createRealisticRingTexture,
   createRealisticSaturnTexture,
   sampleDayTerrainY,
@@ -138,10 +138,34 @@ function buildAsteroidGeo() {
   return geo;
 }
 
+function createMeteorTailTexture() {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 16;
+  const ctx = c.getContext("2d");
+  const g = ctx.createLinearGradient(0, 0, 256, 0);
+  g.addColorStop(0.0, "rgba(125,211,252,0)");
+  g.addColorStop(0.55, "rgba(186,230,253,0.45)");
+  g.addColorStop(0.92, "rgba(255,255,255,0.95)");
+  g.addColorStop(1.0, "rgba(255,255,255,1)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 16);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function buildNightBollards() {
   const items = [];
   for (let z = -6; z >= -204; z -= 14) {
-    if (Math.abs(z + 136) < 6) continue;
+    if (Math.abs(z + 136) < 8) continue;
+    // Skip bollards that would impale side mini-world daises
+    if (Math.abs(z + 26) < 6) continue;
+    if (Math.abs(z + 52) < 6) continue;
+    if (Math.abs(z + 78) < 6) continue;
+    if (Math.abs(z + 104) < 6) continue;
+    if (Math.abs(z + 160) < 6) continue;
+    if (Math.abs(z + 186) < 6) continue;
     items.push({ x: -3.55, z });
     items.push({ x: 3.55, z });
   }
@@ -217,9 +241,15 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
   const finaleRingInnerMatRef = useRef(null);
   const lastSurfaceBlendRef = useRef(-1);
 
+  const skyMeshRef = useRef(null);
+  const starsRef = useRef(null);
   const planet1Ref = useRef(null);
+  const earthCloudsRef = useRef(null);
   const planet2Ref = useRef(null);
   const moonRef = useRef(null);
+  const farPlanetRef = useRef(null);
+  const saturnRingMatRef = useRef(null);
+  const sunLightTarget = useMemo(() => new THREE.Object3D(), []);
   const shipRef = useRef(null);
   const asteroidsRef = useRef(null);
   const birdsRef = useRef(null);
@@ -230,11 +260,6 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
 
   const textures = useMemo(() => {
     const loader = new THREE.TextureLoader();
-    const nightGalaxyTex = loader.load(SCENE_ART.nightSpiralGalaxy);
-    nightGalaxyTex.colorSpace = THREE.SRGBColorSpace;
-    nightGalaxyTex.wrapS = THREE.MirroredRepeatWrapping;
-    nightGalaxyTex.repeat.set(2, 1);
-
     const dayVistaTex = loader.load(SCENE_ART.daySunriseMountains);
     dayVistaTex.colorSpace = THREE.SRGBColorSpace;
     dayVistaTex.wrapS = THREE.MirroredRepeatWrapping;
@@ -244,10 +269,13 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
     const bark = createBarkPbrMaps();
     const grass = createGrassPbrMaps(36);
     const pineTex = createPineBoughTexture();
-    const leafDarkTex = createFoliageCanopyTexture("#103c20", "#1b6333", "#4ba346");
-    const leafMidTex = createFoliageCanopyTexture("#154a28", "#237a40", "#65bf54");
-    const leafWarmTex = createFoliageCanopyTexture("#274d1b", "#457d2b", "#92bf47");
-    const earthTex = createRealisticEarthTexture();
+    const leafDarkCore = createFoliageCanopyTexture("#164624", "#297434", "#5db248", { opaque: true });
+    const leafDarkSpray = createFoliageCanopyTexture("#164624", "#297434", "#5db248", { opaque: false });
+    const leafMidCore = createFoliageCanopyTexture("#1d5428", "#34883a", "#78c854", { opaque: true });
+    const leafMidSpray = createFoliageCanopyTexture("#1d5428", "#34883a", "#78c854", { opaque: false });
+    const blossomCore = createFoliageCanopyTexture("#9e3e66", "#ec72a4", "#fde2ef", { opaque: true });
+    const blossomSpray = createFoliageCanopyTexture("#9e3e66", "#ec72a4", "#fde2ef", { opaque: false });
+    const earth = createRealisticEarthMaps();
     const saturnTex = createRealisticSaturnTexture();
     const ringTex = createRealisticRingTexture();
     const moon = createMoonPbrMaps();
@@ -255,18 +283,21 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
     const pathDay = createPromenadePbrMaps(true);
     const sunCoronaTex = createSunCoronaTexture();
     const fireflyTex = createFireflyTexture();
+    const meteorTailTex = createMeteorTailTexture();
 
     return {
-      nightGalaxyTex,
       dayVistaTex,
       verticalFade,
       bark,
       grass,
       pineTex,
-      leafDarkTex,
-      leafMidTex,
-      leafWarmTex,
-      earthTex,
+      leafDarkCore,
+      leafDarkSpray,
+      leafMidCore,
+      leafMidSpray,
+      blossomCore,
+      blossomSpray,
+      earth,
       saturnTex,
       ringTex,
       moon,
@@ -274,6 +305,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       pathDay,
       sunCoronaTex,
       fireflyTex,
+      meteorTailTex,
     };
   }, []);
 
@@ -294,62 +326,84 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       uv.setXY(i, u, 0.5);
     }
 
-    const dayGrass = new THREE.PlaneGeometry(260, 310, 96, 96);
+    const dayGrass = new THREE.PlaneGeometry(260, 310, 128, 128);
     dayGrass.rotateX(-Math.PI / 2);
     const gPos = dayGrass.attributes.position;
+    const gColors = new Float32Array(gPos.count * 3);
+    const cMeadow = new THREE.Color("#6aa44d");
+    const cLush = new THREE.Color("#4f853b");
+    const cSunlit = new THREE.Color("#8fc260");
+    const cShore = new THREE.Color("#a89d80");
+    const tmpC = new THREE.Color();
     for (let i = 0; i < gPos.count; i++) {
       const vx = gPos.getX(i);
       const vz = gPos.getZ(i);
-      gPos.setY(i, sampleDayTerrainY(vx, vz - 110));
+      const wz = vz - 110;
+      const vy = sampleDayTerrainY(vx, wz);
+      gPos.setY(i, vy);
+      const n = 0.5 + 0.5 * Math.sin(vx * 0.09 + Math.cos(wz * 0.07) * 2.1);
+      tmpC.lerpColors(cLush, cMeadow, n);
+      tmpC.lerp(cSunlit, Math.max(0, Math.sin(vx * 0.04 - wz * 0.05)) * 0.35);
+      const ld = Math.hypot(vx + 15, wz + 52);
+      if (ld < 13.5) {
+        tmpC.lerp(cShore, smoothstep(13.5, 10.6, ld) * 0.85);
+      }
+      gColors[i * 3] = tmpC.r;
+      gColors[i * 3 + 1] = tmpC.g;
+      gColors[i * 3 + 2] = tmpC.b;
     }
+    dayGrass.setAttribute("color", new THREE.BufferAttribute(gColors, 3));
     dayGrass.computeVertexNormals();
 
     return { pine0, pine1, pine2, pine3, asteroid, saturnRing, dayGrass };
   }, []);
 
   const starGeo = useMemo(() => {
-    const count = 4600;
+    const count = 5800;
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
     const sizes = new Float32Array(count);
     const phases = new Float32Array(count);
     const speeds = new Float32Array(count);
 
+    // Physically plausible blackbody star colors (O/B blue -> A white -> G yellow -> K/M amber)
     const palette = [
-      new THREE.Color("#cbe4ff"),
-      new THREE.Color("#e8f2ff"),
+      new THREE.Color("#9ecbff"),
+      new THREE.Color("#cfe5ff"),
+      new THREE.Color("#f4f8ff"),
       new THREE.Color("#ffffff"),
-      new THREE.Color("#ffffff"),
-      new THREE.Color("#fff4dc"),
-      new THREE.Color("#ffe5b8"),
-      new THREE.Color("#ffd09b"),
+      new THREE.Color("#fff3da"),
+      new THREE.Color("#ffdca8"),
+      new THREE.Color("#ffb982"),
     ];
 
     for (let i = 0; i < count; i++) {
-      const isMilkyWay = i >= 3000;
+      const isMilkyWay = i >= 3200;
+      const rad = 360 + seeded(i * 5 + 4) * 60; // Celestial sphere around camera!
       let sx;
       let sy;
       let sz;
 
       if (isMilkyWay) {
+        // True full great-circle Milky Way band (NO Math.abs V-bounce crease!)
         const tBand = seeded(i * 5 + 1) * Math.PI * 2;
-        const spread = (seeded(i * 5 + 2) + seeded(i * 5 + 3) - 1) * 0.24;
-        const rad = 185 + seeded(i * 5 + 4) * 75;
+        const spread = (seeded(i * 5 + 2) + seeded(i * 5 + 3) + seeded(i * 7 + 8) - 1.5) * 0.19;
         const rawX = Math.cos(tBand) * rad;
         const rawY = Math.sin(tBand) * rad;
         const rawZ = spread * rad;
-        const tilt = 0.66;
-        sx = rawX * Math.cos(tilt) - rawZ * Math.sin(tilt);
-        sy = Math.abs(rawY) * 0.88 - 8;
-        sz = -95 + (rawX * Math.sin(tilt) + rawZ * Math.cos(tilt)) * 1.15;
+        const tiltZ = 0.58;
+        const tiltX = 0.32;
+        sx = rawX * Math.cos(tiltZ) - rawZ * Math.sin(tiltZ);
+        const ty = rawY * Math.cos(tiltX) - rawZ * Math.sin(tiltX);
+        sy = ty;
+        sz = rawX * Math.sin(tiltZ) + rawZ * Math.cos(tiltZ) * Math.cos(tiltX);
       } else {
         const theta = seeded(i * 4 + 11) * Math.PI * 2;
-        const cosPhi = -0.12 + seeded(i * 4 + 12) * 1.12;
+        const cosPhi = -0.3 + seeded(i * 4 + 12) * 1.3;
         const sinPhi = Math.sqrt(Math.max(0, 1 - cosPhi * cosPhi));
-        const rad = 165 + seeded(i * 4 + 13) * 110;
         sx = Math.cos(theta) * sinPhi * rad;
-        sy = cosPhi * rad * 0.84;
-        sz = -95 + Math.sin(theta) * sinPhi * rad * 1.25;
+        sy = cosPhi * rad;
+        sz = Math.sin(theta) * sinPhi * rad;
       }
 
       pos[i * 3] = sx;
@@ -357,17 +411,18 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       pos[i * 3 + 2] = sz;
 
       const c = palette[Math.floor(seeded(i * 7 + 3) * palette.length)];
-      const dim = isMilkyWay ? 0.64 + seeded(i * 9) * 0.36 : 0.72 + seeded(i * 9) * 0.28;
-      col[i * 3] = c.r * dim;
-      col[i * 3 + 1] = c.g * dim;
-      col[i * 3 + 2] = c.b * dim;
-
       const magRoll = seeded(i * 11 + 5);
+      // Steep realistic power-law luminosity distribution (mostly delicate pinpoint dust, rare bright stars)
+      const lum = isMilkyWay ? 0.22 + Math.pow(magRoll, 3.2) * 0.78 : 0.28 + Math.pow(magRoll, 3.6) * 0.72;
+      col[i * 3] = c.r * lum;
+      col[i * 3 + 1] = c.g * lum;
+      col[i * 3 + 2] = c.b * lum;
+
       sizes[i] = isMilkyWay
-        ? 1.1 + Math.pow(magRoll, 2.8) * 3.0
-        : 1.4 + Math.pow(magRoll, 3.4) * 5.8;
+        ? 0.9 + Math.pow(magRoll, 4.2) * 2.2
+        : 1.0 + Math.pow(magRoll, 5.2) * 3.8;
       phases[i] = seeded(i * 13 + 7) * Math.PI * 2;
-      speeds[i] = 1.1 + seeded(i * 17 + 9) * 2.4;
+      speeds[i] = 0.8 + seeded(i * 17 + 9) * 1.8;
     }
 
     const geo = new THREE.BufferGeometry();
@@ -396,7 +451,6 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
 
   useEffect(() => {
     return () => {
-      textures.nightGalaxyTex.dispose();
       textures.dayVistaTex.dispose();
       textures.verticalFade.dispose();
       textures.bark.map.dispose();
@@ -404,10 +458,17 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       textures.grass.map.dispose();
       textures.grass.bumpMap.dispose();
       textures.pineTex.dispose();
-      textures.leafDarkTex.dispose();
-      textures.leafMidTex.dispose();
-      textures.leafWarmTex.dispose();
-      textures.earthTex.dispose();
+      textures.leafDarkCore.dispose();
+      textures.leafDarkSpray.dispose();
+      textures.leafMidCore.dispose();
+      textures.leafMidSpray.dispose();
+      textures.blossomCore.dispose();
+      textures.blossomSpray.dispose();
+      textures.earth.map.dispose();
+      textures.earth.bumpMap.dispose();
+      textures.earth.roughnessMap.dispose();
+      textures.earth.emissiveMap.dispose();
+      textures.earth.cloudMap.dispose();
       textures.saturnTex.dispose();
       textures.ringTex.dispose();
       textures.moon.map.dispose();
@@ -418,6 +479,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       textures.pathDay.bumpMap.dispose();
       textures.sunCoronaTex.dispose();
       textures.fireflyTex.dispose();
+      textures.meteorTailTex.dispose();
       Object.values(geos).forEach((g) => g.dispose());
       starGeo.dispose();
       fireflyGeo.dispose();
@@ -643,7 +705,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
     }
 
     if (hemiRef.current) {
-      hemiRef.current.intensity = THREE.MathUtils.lerp(0.95, 1.48, b) + twilightGlow * 0.14;
+      hemiRef.current.intensity = THREE.MathUtils.lerp(0.24, 1.48, b) + twilightGlow * 0.14;
       lerpThreeStage(hemiRef.current.color, palette.hemiNight, palette.hemiDawn, palette.hemiDay, b);
       lerpThreeStage(
         hemiRef.current.groundColor,
@@ -654,11 +716,14 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       );
     }
     if (sunLightRef.current) {
-      sunLightRef.current.intensity = THREE.MathUtils.lerp(1.2, 2.32, b);
+      const camZ = state.camera.position.z;
+      sunLightTarget.position.set(0, 0, camZ - 14);
+      sunLightTarget.updateMatrixWorld();
+      sunLightRef.current.intensity = THREE.MathUtils.lerp(2.45, 2.38, b);
       sunLightRef.current.position.set(
-        THREE.MathUtils.lerp(28, 18, sunArc),
-        THREE.MathUtils.lerp(4.5, 29, sunArc),
-        THREE.MathUtils.lerp(-22, 20, b)
+        THREE.MathUtils.lerp(36, 22, sunArc),
+        THREE.MathUtils.lerp(18, 32, sunArc),
+        camZ + THREE.MathUtils.lerp(-6, 18, b)
       );
       lerpThreeStage(
         sunLightRef.current.color,
@@ -669,7 +734,14 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       );
     }
     if (rimLightRef.current) {
-      rimLightRef.current.intensity = THREE.MathUtils.lerp(2.0, 0.28, b);
+      rimLightRef.current.intensity = THREE.MathUtils.lerp(0.45, 0.25, b);
+    }
+
+    if (skyMeshRef.current) {
+      skyMeshRef.current.position.set(state.camera.position.x, 0, state.camera.position.z);
+    }
+    if (starsRef.current) {
+      starsRef.current.position.set(state.camera.position.x, 0, state.camera.position.z);
     }
 
     applyCachedFade(nightFadeItemsRef.current, nightGroupRef.current, nightAlpha, prevNightAlphaRef);
@@ -706,7 +778,8 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
 
     if (sunOrbRef.current && sunOrbMatRef.current) {
       sunOrbRef.current.visible = sunArc > 0.02;
-      sunOrbRef.current.position.set(sunX, sunY, sunZ);
+      sunOrbRef.current.position.set(sunX, sunY, state.camera.position.z - 220);
+      sunOrbRef.current.lookAt(state.camera.position);
       sunOrbMatRef.current.color.lerpColors(palette.sunOrbDawn, palette.sunOrbDay, sunArc);
       sunOrbMatRef.current.opacity = smoothstep(0.06, 0.36, sunArc);
     }
@@ -786,9 +859,14 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       }
     }
 
-    if (planet1Ref.current) planet1Ref.current.rotation.y = t * 0.04;
-    if (planet2Ref.current) planet2Ref.current.rotation.y = t * 0.035;
-    if (moonRef.current) moonRef.current.rotation.y = t * 0.05;
+    if (planet1Ref.current) planet1Ref.current.rotation.y = t * 0.032;
+    if (earthCloudsRef.current) earthCloudsRef.current.rotation.y = t * 0.044;
+    if (planet2Ref.current) planet2Ref.current.rotation.y = t * 0.028;
+    if (moonRef.current) moonRef.current.rotation.y = t * 0.04;
+    if (farPlanetRef.current) farPlanetRef.current.rotation.y = t * 0.022;
+    if (saturnRingMatRef.current) {
+      saturnRingMatRef.current.uniforms.uAlpha.value = nightAlpha;
+    }
     if (shipRef.current) {
       const sp = scrollProgressRef?.current || 0;
       shipRef.current.position.x = Math.sin(t * 0.36) * 16;
@@ -825,9 +903,9 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       <color ref={bgColorRef} attach="background" args={["#020612"]} />
       <fogExp2 ref={fogRef} attach="fog" args={["#050a1c", 0.0012]} />
 
-      {/* Seamless 360 Volumetric Sky Dome: Night Aurora/Nebula <-> Dawn Glow <-> Day FBM Cumulus Clouds */}
-      <mesh position={[0, 0, -90]} renderOrder={-10}>
-        <sphereGeometry args={[440, 48, 32]} />
+      {/* Seamless 360 Camera-Centered Procedural Deep-Space Milky Way/Nebula <-> Dawn <-> Day Clouds */}
+      <mesh ref={skyMeshRef} position={[0, 0, 0]} renderOrder={-10}>
+        <sphereGeometry args={[480, 48, 32]} />
         <shaderMaterial
           ref={skyShaderRef}
           side={THREE.BackSide}
@@ -868,7 +946,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
               float v = 0.0;
               float a = 0.5;
               mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-              for (int i = 0; i < 4; i++) {
+              for (int i = 0; i < 5; i++) {
                 v += a * vNoise(p);
                 p = rot * p * 2.03 + vec2(1.7, 9.2);
                 a *= 0.5;
@@ -884,22 +962,32 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
               vec3 baseSky = mix(lowerSky, uTopColor, smoothstep(0.24, 0.95, h));
 
               float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);
-              float mieHalo = pow(sunDot, 5.0) * (0.28 * uTwilightGlow + 0.14 * uDayFactor);
-              float solarCore = pow(sunDot, 36.0) * (0.45 * uDayFactor + 0.35 * uTwilightGlow);
-              float horizonBand = pow(1.0 - clamp(abs(dir.y), 0.0, 1.0), 4.2) * uTwilightGlow * 0.42;
+              float mieHalo = pow(max(sunDot, 0.0001), 5.0) * (0.28 * uTwilightGlow + 0.14 * uDayFactor);
+              float solarCore = pow(max(sunDot, 0.0001), 36.0) * (0.45 * uDayFactor + 0.35 * uTwilightGlow);
+              float horizonBand = pow(max(1.0 - clamp(abs(dir.y), 0.0, 1.0), 0.0001), 4.2) * uTwilightGlow * 0.42;
 
               vec3 dawnGlowColor = vec3(0.98, 0.58, 0.26);
               vec3 sunGlowColor = mix(dawnGlowColor, vec3(1.0, 0.96, 0.84), uDayFactor);
               vec3 finalSky = baseSky + dawnGlowColor * (mieHalo * 0.7 + horizonBand) + sunGlowColor * solarCore;
 
-              // Subtle luminous Aurora Borealis & Galactic ribbon in Night Mode
+              // Deep-space Milky Way galactic band + multi-tone cosmic emission nebulae (ZERO wallpaper seams!)
               float nightAmt = 1.0 - smoothstep(0.05, 0.68, uDayFactor);
-              if (nightAmt > 0.01 && dir.y > 0.03) {
-                vec2 auv = dir.xz / (dir.y + 0.38);
-                float curtain = sin(auv.x * 2.6 + uTime * 0.18 + fbm(auv * 1.4 + uTime * 0.04) * 3.1);
-                float band = smoothstep(0.32, 0.96, curtain) * smoothstep(0.05, 0.26, dir.y) * smoothstep(0.82, 0.28, dir.y);
-                vec3 auroraCol = mix(vec3(0.05, 0.65, 0.52), vec3(0.26, 0.38, 0.88), smoothstep(-0.8, 0.8, auv.x));
-                finalSky += auroraCol * band * nightAmt * 0.22;
+              if (nightAmt > 0.01) {
+                vec3 galDir = normalize(vec3(dir.x * 0.84 + dir.y * 0.54, -dir.x * 0.54 + dir.y * 0.84, dir.z));
+                float bandProfile = exp(-abs(galDir.y) * 5.2);
+                vec2 guv = vec2(atan(galDir.z, galDir.x) * 1.4, galDir.y * 4.2);
+                float mwCloud = fbm(guv * 2.1 + vec2(3.1, 1.4));
+                float dustRift = fbm(guv * 4.2 - vec2(1.8, 0.6));
+                vec3 mwColor = mix(vec3(0.09, 0.14, 0.34), vec3(0.32, 0.28, 0.52), mwCloud);
+                vec3 coreWarm = vec3(0.55, 0.40, 0.32) * smoothstep(0.42, 0.9, mwCloud) * bandProfile * 0.36;
+                float riftMask = 1.0 - smoothstep(0.46, 0.74, dustRift) * 0.65;
+                finalSky += (mwColor * bandProfile * mwCloud * 0.46 * riftMask + coreWarm) * nightAmt;
+
+                // Subtle deep cyan & magenta distant nebulae wisps
+                float neb1 = fbm(dir.xy * 3.1 + dir.z * 2.2 + vec2(4.2, 1.1));
+                float neb2 = fbm(dir.yz * 2.8 - dir.x * 1.9 + vec2(-2.1, 5.4));
+                finalSky += vec3(0.04, 0.24, 0.42) * smoothstep(0.52, 0.86, neb1) * 0.28 * nightAmt;
+                finalSky += vec3(0.28, 0.08, 0.36) * smoothstep(0.56, 0.90, neb2) * 0.22 * nightAmt;
               }
 
               // Animated volumetric FBM cumulus cloud deck in Day & Twilight
@@ -909,30 +997,40 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
                 float cField = fbm(cuv * 1.15) * 0.7 + fbm(cuv * 2.5 - uTime * 0.005) * 0.3;
                 float cAlpha = smoothstep(0.49, 0.78, cField) * smoothstep(0.02, 0.16, dir.y) * cloudVis;
                 float cLit = fbm(cuv * 1.15 + uSunDir.xz * 0.18);
-                float shade = clamp(0.55 + (cField - cLit) * 2.0 + pow(sunDot, 3.0) * 0.32, 0.0, 1.0);
+                float shade = clamp(0.55 + (cField - cLit) * 2.0 + pow(max(sunDot, 0.0001), 3.0) * 0.32, 0.0, 1.0);
                 vec3 cTop = mix(vec3(1.0, 0.82, 0.66), vec3(0.99, 0.99, 1.0), uDayFactor);
                 vec3 cBot = mix(vec3(0.54, 0.42, 0.52), vec3(0.68, 0.78, 0.89), uDayFactor);
                 finalSky = mix(finalSky, mix(cBot, cTop, shade), cAlpha * 0.85);
               }
 
               gl_FragColor = vec4(finalSky, 1.0);
+              #include <tonemapping_fragment>
+              #include <colorspace_fragment>
             }
           `}
         />
       </mesh>
 
-      <hemisphereLight ref={hemiRef} args={["#93c5fd", "#0b1224", 0.95]} />
+      <primitive object={sunLightTarget} />
+      <hemisphereLight ref={hemiRef} args={["#93c5fd", "#0b1224", 0.24]} />
       <directionalLight
         ref={sunLightRef}
-        position={[18, 28, 20]}
-        intensity={1.5}
+        target={sunLightTarget}
+        position={[36, 18, -6]}
+        intensity={2.4}
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.0003}
         shadow-normalBias={0.03}
         shadow-radius={3}
+        shadow-camera-near={4}
+        shadow-camera-far={120}
+        shadow-camera-left={-36}
+        shadow-camera-right={36}
+        shadow-camera-top={36}
+        shadow-camera-bottom={-36}
       />
-      <directionalLight ref={rimLightRef} position={[-14, 10, -16]} color="#818cf8" intensity={1.8} />
+      <directionalLight ref={rimLightRef} position={[-14, 10, -16]} color="#818cf8" intensity={0.45} />
 
       {/* Dual-Layer Bump-Mapped PBR Promenade (Sleek Dark Wet Slate <-> Warm Sandstone Cobblestone) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.02, -110]} receiveShadow>
@@ -1015,21 +1113,8 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
         </mesh>
       </group>
 
-      {/* ================= NIGHT MODE: REALISTIC COSMOS, SHOOTING STARS, BOLLARDS & FIREFLIES ================= */}
+      {/* ================= NIGHT MODE: PHOTOREALISTIC DEEP SPACE, PLANETS, SHOOTING STARS & BOLLARDS ================= */}
       <group ref={nightGroupRef}>
-        <mesh position={[0, 18, -90]} renderOrder={-8} userData={{ baseOpacity: 0.65 }}>
-          <cylinderGeometry args={[245, 245, 130, 64, 1, true]} />
-          <meshBasicMaterial
-            map={textures.nightGalaxyTex}
-            alphaMap={textures.verticalFade}
-            side={THREE.BackSide}
-            transparent
-            opacity={0.65}
-            depthWrite={false}
-            fog={false}
-          />
-        </mesh>
-
         {/* Illuminated Low Promenade Bollards Guiding the Night Journey */}
         {nightBollards.map((b, idx) => (
           <group key={idx} position={[b.x, 0, b.z]}>
@@ -1050,15 +1135,15 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
             ref={fireflyMatRef}
             map={textures.fireflyTex}
             color="#bae6fd"
-            size={0.42}
+            size={0.34}
             transparent
-            opacity={0.6}
+            opacity={0.55}
             blending={THREE.AdditiveBlending}
             depthWrite={false}
           />
         </points>
 
-        {/* Periodic Shooting Stars */}
+        {/* Tapered Ionized Shooting Stars */}
         {[0, 1, 2].map((i) => (
           <mesh
             key={i}
@@ -1066,21 +1151,23 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
               meteorsRef.current[i] = el;
             }}
             visible={false}
-            userData={{ baseOpacity: 0.88 }}
+            userData={{ baseOpacity: 0.9 }}
           >
-            <boxGeometry args={[7.5, 0.09, 0.09]} />
+            <planeGeometry args={[12.5, 0.42]} />
             <meshBasicMaterial
+              map={textures.meteorTailTex}
               color="#e0f2fe"
               transparent
-              opacity={0.88}
+              opacity={0.9}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
+              side={THREE.DoubleSide}
               fog={false}
             />
           </mesh>
         ))}
 
-        <points geometry={starGeo} renderOrder={-7} userData={{ isCustomShader: true }}>
+        <points ref={starsRef} geometry={starGeo} renderOrder={-7} userData={{ isCustomShader: true }}>
           <shaderMaterial
             ref={starShaderRef}
             transparent
@@ -1101,9 +1188,9 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
               void main() {
                 vColor = color;
                 vSize = aSize;
-                vTwinkle = 0.7 + 0.3 * sin(uTime * aSpeed + aPhase);
+                vTwinkle = 0.78 + 0.22 * sin(uTime * aSpeed + aPhase);
                 vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-                gl_PointSize = clamp(aSize * uPixelRatio * (215.0 / max(-mvPos.z, 20.0)), 1.4, 16.0);
+                gl_PointSize = clamp(aSize * uPixelRatio * 1.45, 1.1, 7.2);
                 gl_Position = projectionMatrix * mvPos;
               }
             `}
@@ -1118,92 +1205,160 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
                 if (d > 0.5) discard;
 
                 float core = exp(-d * 18.0);
-                float halo = exp(-d * 5.8) * 0.45;
-                float spikeMask = smoothstep(4.2, 6.8, vSize);
-                float spikeX = exp(-abs(uv.y) * 28.0) * exp(-abs(uv.x) * 4.5);
-                float spikeY = exp(-abs(uv.x) * 28.0) * exp(-abs(uv.y) * 4.5);
-                float spikes = (spikeX + spikeY) * 0.55 * spikeMask;
+                float halo = exp(-d * 6.2) * 0.36;
+                float spikeMask = smoothstep(3.6, 4.7, vSize);
+                float spikeX = exp(-abs(uv.y) * 32.0) * exp(-abs(uv.x) * 6.0);
+                float spikeY = exp(-abs(uv.x) * 32.0) * exp(-abs(uv.y) * 6.0);
+                float spikes = (spikeX + spikeY) * 0.28 * spikeMask;
 
                 float intensity = (core + halo + spikes) * vTwinkle;
-                vec3 starRGB = mix(vColor, vec3(1.0), core * 0.65);
-                gl_FragColor = vec4(starRGB * intensity, clamp(intensity * uAlpha, 0.0, 1.0));
+                vec3 starRGB = mix(vColor, vec3(1.0), core * 0.55);
+                // Fixed halo falloff (no squared crushing with AdditiveBlending)
+                gl_FragColor = vec4(starRGB * intensity, uAlpha);
               }
             `}
           />
         </points>
 
-        <group position={[-18, 12, -34]}>
+        {/* Photorealistic Earth: Oceans Specular, Land Bump, City Lights strictly on night land, Separate Cloud Shell & True Limb Fresnel! */}
+        <group position={[-28, 17, -64]}>
           <mesh ref={planet1Ref} userData={{ isOpaqueSolid: true }}>
-            <sphereGeometry args={[6.0, 48, 48]} />
+            <sphereGeometry args={[7.8, 64, 64]} />
             <meshStandardMaterial
-              map={textures.earthTex}
-              emissiveMap={textures.earthTex}
-              emissive="#1e3a8a"
-              emissiveIntensity={0.35}
-              transparent
-              roughness={0.78}
+              map={textures.earth.map}
+              bumpMap={textures.earth.bumpMap}
+              bumpScale={0.09}
+              roughnessMap={textures.earth.roughnessMap}
+              emissiveMap={textures.earth.emissiveMap}
+              emissive="#ffca7a"
+              emissiveIntensity={0.42}
+              metalness={0.08}
+              roughness={1.0}
               fog={false}
             />
           </mesh>
+          <mesh ref={earthCloudsRef} userData={{ baseOpacity: 0.78 }}>
+            <sphereGeometry args={[7.94, 48, 48]} />
+            <meshStandardMaterial
+              map={textures.earth.cloudMap}
+              transparent
+              opacity={0.78}
+              depthWrite={false}
+              roughness={0.9}
+              fog={false}
+            />
+          </mesh>
+          {/* Physically Correct FrontSide Limb Atmosphere Fresnel Scattering */}
           <mesh userData={{ isCustomShader: true }}>
-            <sphereGeometry args={[6.28, 48, 48]} />
+            <sphereGeometry args={[8.12, 48, 48]} />
             <shaderMaterial
               ref={fresnelShaderRef}
               transparent
-              side={THREE.BackSide}
+              side={THREE.FrontSide}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
               fog={false}
               uniforms={fresnelUniforms}
               vertexShader={`
-                varying vec3 vNormal;
+                varying vec3 vNormalW;
+                varying vec3 vViewDir;
                 void main() {
-                  vNormal = normalize(normalMatrix * normal);
-                  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                  vec4 wp = modelMatrix * vec4(position, 1.0);
+                  vNormalW = normalize(mat3(modelMatrix) * normal);
+                  vViewDir = normalize(cameraPosition - wp.xyz);
+                  gl_Position = projectionMatrix * viewMatrix * wp;
                 }
               `}
               fragmentShader={`
                 uniform float uAlpha;
-                varying vec3 vNormal;
+                varying vec3 vNormalW;
+                varying vec3 vViewDir;
                 void main() {
-                  float intensity = pow(0.62 - dot(vNormal, vec3(0.0, 0.0, 1.0)), 3.0);
-                  gl_FragColor = vec4(0.22, 0.74, 0.97, 0.55 * uAlpha) * intensity;
+                  float ndv = clamp(dot(vNormalW, vViewDir), 0.0, 1.0);
+                  float fresnel = pow(max(1.0 - ndv, 0.0), 3.6);
+                  float sunWrap = smoothstep(-0.35, 0.65, dot(vNormalW, normalize(vec3(0.75, 0.35, 0.55))));
+                  vec3 col = mix(vec3(0.14, 0.44, 0.92), vec3(0.42, 0.78, 1.0), sunWrap);
+                  gl_FragColor = vec4(col * fresnel * (0.42 + 0.92 * sunWrap) * uAlpha, uAlpha);
                 }
               `}
             />
           </mesh>
         </group>
 
-        <group position={[19, 10, -48]}>
+        {/* Photorealistic Banded Saturn with Cassini/Encke Ring Shadow Shader */}
+        <group position={[34, 15, -96]}>
           <mesh ref={planet2Ref} userData={{ isOpaqueSolid: true }}>
-            <sphereGeometry args={[4.2, 48, 48]} />
-            <meshStandardMaterial map={textures.saturnTex} transparent roughness={0.72} fog={false} />
+            <sphereGeometry args={[5.4, 48, 48]} />
+            <meshStandardMaterial map={textures.saturnTex} roughness={0.78} fog={false} />
           </mesh>
           <mesh
             geometry={geos.saturnRing}
             rotation={[1.24, 0.25, 0]}
-            userData={{ baseOpacity: 0.85 }}
+            scale={1.25}
+            userData={{ isCustomShader: true }}
           >
-            <meshBasicMaterial
-              map={textures.ringTex}
+            <shaderMaterial
+              ref={saturnRingMatRef}
               side={THREE.DoubleSide}
               transparent
-              opacity={0.85}
               depthWrite={false}
               fog={false}
+              uniforms={{
+                uMap: { value: textures.ringTex },
+                uAlpha: { value: 1 },
+                uPlanetCenter: { value: new THREE.Vector3(34, 15, -96) },
+                uSunDir: { value: new THREE.Vector3(0.75, 0.35, 0.55).normalize() },
+              }}
+              vertexShader={`
+                varying vec2 vUv;
+                varying vec3 vWorldPos;
+                void main() {
+                  vUv = uv;
+                  vec4 wp = modelMatrix * vec4(position, 1.0);
+                  vWorldPos = wp.xyz;
+                  gl_Position = projectionMatrix * viewMatrix * wp;
+                }
+              `}
+              fragmentShader={`
+                uniform sampler2D uMap;
+                uniform float uAlpha;
+                uniform vec3 uPlanetCenter;
+                uniform vec3 uSunDir;
+                varying vec2 vUv;
+                varying vec3 vWorldPos;
+                void main() {
+                  vec4 tex = texture2D(uMap, vUv);
+                  vec3 oc = vWorldPos - uPlanetCenter;
+                  float proj = dot(oc, uSunDir);
+                  float perp = length(oc - uSunDir * proj);
+                  float inShadow = proj < 0.0 ? smoothstep(5.05, 5.55, perp) : 1.0;
+                  vec3 litCol = tex.rgb * (0.14 + 0.86 * inShadow);
+                  gl_FragColor = vec4(litCol, tex.a * uAlpha * 0.92);
+                }
+              `}
             />
           </mesh>
         </group>
 
-        {/* Realistic Cratered Bump-Mapped Moon */}
-        <mesh ref={moonRef} position={[-11, 9.2, -78]} userData={{ isOpaqueSolid: true }}>
-          <sphereGeometry args={[2.35, 40, 32]} />
+        {/* Realistic High-Res Cratered Bump-Mapped Moon */}
+        <mesh ref={moonRef} position={[-18, 12.5, -138]} userData={{ isOpaqueSolid: true }}>
+          <sphereGeometry args={[3.1, 48, 40]} />
           <meshStandardMaterial
             map={textures.moon.map}
             bumpMap={textures.moon.bumpMap}
-            bumpScale={0.08}
-            transparent
-            roughness={0.94}
+            bumpScale={0.1}
+            roughness={0.95}
+            fog={false}
+          />
+        </mesh>
+
+        {/* Distant Deep-Space Horizon Planet Framing Later Sections (Projects -> Finale) */}
+        <mesh ref={farPlanetRef} position={[38, 22, -268]} userData={{ isOpaqueSolid: true }}>
+          <sphereGeometry args={[12.5, 48, 48]} />
+          <meshStandardMaterial
+            map={textures.saturnTex}
+            color="#9cb5d8"
+            roughness={0.82}
             fog={false}
           />
         </mesh>
@@ -1253,17 +1408,56 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       </group>
 
       {/* ================= EARLY DAWN & SUNRISE HORIZON LAYERS ================= */}
-      <mesh ref={dayVistaMeshRef} position={[0, 22, -90]} renderOrder={-8}>
-        <cylinderGeometry args={[245, 245, 125, 64, 1, true]} />
-        <meshBasicMaterial
-          ref={dayVistaMatRef}
-          map={textures.dayVistaTex}
-          alphaMap={textures.verticalFade}
+      {/* Procedural Atmospheric Alpine Mountain Horizon (zero stretched/mirrored photo seams or duplicate suns!) */}
+      <mesh ref={dayVistaMeshRef} position={[0, 18, -90]} renderOrder={-8}>
+        <cylinderGeometry args={[285, 285, 96, 96, 1, true]} />
+        <shaderMaterial
           side={THREE.BackSide}
           transparent
-          opacity={0}
           depthWrite={false}
           fog={false}
+          uniforms={{
+            uAlpha: { value: 0 },
+          }}
+          vertexShader={`
+            varying vec2 vUv;
+            void main() {
+              vUv = uv;
+              gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+            }
+          `}
+          fragmentShader={`
+            uniform float uAlpha;
+            varying vec2 vUv;
+            float ridge(float x, float f, float p) {
+              return 0.5 + 0.5 * sin(x * f + p) * cos(x * f * 0.43 - p * 0.7);
+            }
+            void main() {
+              float a = vUv.x * 6.2831853;
+              float farPeak = 0.34 + ridge(a, 7.0, 1.2) * 0.22 + ridge(a, 19.0, 0.4) * 0.08 + ridge(a, 37.0, 2.3) * 0.03;
+              float nearPeak = 0.22 + ridge(a, 11.0, 2.8) * 0.16 + ridge(a, 29.0, 1.1) * 0.06;
+              float mFar = smoothstep(farPeak + 0.012, farPeak - 0.012, vUv.y);
+              float mNear = smoothstep(nearPeak + 0.01, nearPeak - 0.01, vUv.y);
+              vec3 farCol = mix(vec3(0.58, 0.74, 0.88), vec3(0.86, 0.92, 0.97), smoothstep(0.42, 0.62, vUv.y));
+              vec3 nearCol = mix(vec3(0.24, 0.42, 0.50), vec3(0.42, 0.58, 0.68), smoothstep(0.2, 0.42, vUv.y));
+              vec3 col = mix(farCol, nearCol, mNear);
+              float mask = max(mFar, mNear) * smoothstep(0.0, 0.14, vUv.y);
+              gl_FragColor = vec4(col, mask * uAlpha);
+            }
+          `}
+          ref={(mat) => {
+            if (mat) {
+              dayVistaMatRef.current = {
+                set opacity(v) {
+                  mat.uniforms.uAlpha.value = v;
+                },
+                get opacity() {
+                  return mat.uniforms.uAlpha.value;
+                },
+                color: new THREE.Color(),
+              };
+            }
+          }}
         />
       </mesh>
 
@@ -1293,7 +1487,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
         </mesh>
       </group>
 
-      {/* Bump-Mapped Rolling Meadow Terrain */}
+      {/* Bump-Mapped Vertex-Colored Rolling Meadow Terrain */}
       <mesh
         ref={dayGrassMeshRef}
         geometry={geos.dayGrass}
@@ -1306,7 +1500,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
           map={textures.grass.map}
           bumpMap={textures.grass.bumpMap}
           bumpScale={0.14}
-          color="#7b9c5c"
+          vertexColors
           transparent
           opacity={0}
           depthWrite={false}
@@ -1319,7 +1513,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
       <mesh
         ref={waterMeshRef}
         rotation={[-Math.PI / 2, 0, 0]}
-        position={[-15, 0.03, -52]}
+        position={[-15, -0.35, -52]}
         renderOrder={0}
         userData={{ isCustomShader: true }}
       >
@@ -1377,12 +1571,18 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
 
         {trees.map((tr, i) => {
           const isPine = tr.species === "pine";
-          const canopyTex =
+          const canopyCoreTex =
             tr.species === "blossom"
-              ? textures.leafWarmTex
+              ? textures.blossomCore
               : i % 2 === 0
-                ? textures.leafDarkTex
-                : textures.leafMidTex;
+                ? textures.leafDarkCore
+                : textures.leafMidCore;
+          const canopySprayTex =
+            tr.species === "blossom"
+              ? textures.blossomSpray
+              : i % 2 === 0
+                ? textures.leafDarkSpray
+                : textures.leafMidSpray;
           return (
             <group
               key={i}
@@ -1476,9 +1676,9 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
                     >
                       <dodecahedronGeometry args={[fRad, 1]} />
                       <meshStandardMaterial
-                        map={canopyTex}
+                        map={canopyCoreTex}
                         color={tint}
-                        roughness={0.88}
+                        roughness={0.86}
                       />
                     </mesh>
                   ))}
@@ -1495,9 +1695,9 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
                     >
                       <planeGeometry args={[ls, ls]} />
                       <meshStandardMaterial
-                        map={canopyTex}
-                        alphaTest={0.52}
-                        roughness={0.9}
+                        map={canopySprayTex}
+                        alphaTest={0.38}
+                        roughness={0.88}
                         side={THREE.DoubleSide}
                       />
                     </mesh>

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { HOME_GARAGE, WORLD_DESTINATIONS } from "../../../constants/drivingWorldData";
+import { createFoliageCanopyTexture } from "../realisticAssets";
 import {
   createBannerSignTexture,
   createFacadeGlassTexture,
@@ -124,8 +125,9 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
       }),
       { kind: "architecture", snowStrength: 0.88, wetStrength: 0.72 }
     );
+    const hedgeTex = createFoliageCanopyTexture("#1c4d27", "#2e7a36", "#64b247", { opaque: true });
     const hedgeMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({ color: "#276130", roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: hedgeTex, roughness: 0.88 }),
       { kind: "foliage", snowStrength: 0.92, wetStrength: 0.6 }
     );
     const solarMat = applySeasonalShader(
@@ -145,6 +147,7 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
       wood,
       paver,
       garageDoor,
+      hedgeTex,
       stuccoMat,
       stuccoWhiteMat,
       slateMat,
@@ -181,6 +184,7 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
       assets.paver.map.dispose();
       assets.paver.bumpMap.dispose();
       assets.garageDoor.dispose();
+      assets.hedgeTex.dispose();
       assets.stuccoMat.dispose();
       assets.stuccoWhiteMat.dispose();
       assets.slateMat.dispose();
@@ -198,8 +202,9 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
     const openAmt = THREE.MathUtils.clamp(garageOpenProgressRef?.current ?? 0, 0, 1);
 
     if (doorRef.current) {
-      doorRef.current.position.y = THREE.MathUtils.lerp(1.9, 4.18, openAmt);
-      doorRef.current.scale.y = Math.max(0.05, 1 - openAmt * 0.94);
+      // Slide sectional garage door smoothly upward into ceiling pocket without squishing slats/windows
+      doorRef.current.position.y = THREE.MathUtils.lerp(1.9, 5.25, openAmt);
+      doorRef.current.visible = openAmt < 0.96;
     }
 
     if (parkRingRef.current) {
@@ -217,16 +222,16 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
         <GoldenSectionKey key={dest.id} dest={dest} />
       ))}
 
-      {/* Interlocking Ashlar Stone Driveway Apron, Rolled Curbs & Garden Bollard Lights */}
-      <mesh position={[gx, 0.044, -153]} material={assets.paverMat} receiveShadow>
-        <boxGeometry args={[11.2, 0.045, 24]} />
+      {/* Interlocking Ashlar Stone Driveway Apron, Rolled Curbs & Garden Bollard Lights (stops cleanly at North Blvd edge!) */}
+      <mesh position={[gx, 0.022, -153.5]} material={assets.paverMat} receiveShadow>
+        <boxGeometry args={[11.2, 0.042, 16.5]} />
       </mesh>
       {[-5.75, 5.75].map((cx) => (
         <group key={cx}>
-          <mesh position={[gx + cx, 0.09, -153]} material={assets.stuccoMat} receiveShadow>
-            <boxGeometry args={[0.32, 0.12, 24]} />
+          <mesh position={[gx + cx, 0.08, -154.0]} material={assets.stuccoMat} receiveShadow>
+            <boxGeometry args={[0.32, 0.1, 15.2]} />
           </mesh>
-          {[-145, -150, -155].map((bz) => (
+          {[-148.5, -153, -157.5].map((bz) => (
             <group key={bz} position={[gx + cx * 1.07, 0, bz]}>
               <mesh position={[0, 0.42, 0]} castShadow>
                 <cylinderGeometry args={[0.075, 0.09, 0.84, 10]} />
@@ -242,7 +247,7 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
       ))}
 
       {/* Subtle Driveway Pre-Check Ring & Illuminated Inner Garage Parking Bay */}
-      <mesh position={[gx, 0.072, HOME_GARAGE.drivewayPos[2]]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[gx, 0.068, HOME_GARAGE.drivewayPos[2]]} rotation={[-Math.PI / 2, 0, 0]}>
         <ringGeometry args={[2.8, 3.3, 42]} />
         <meshBasicMaterial
           color={garageUnlocked ? "#10b981" : "#f59e0b"}
@@ -252,7 +257,7 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
       </mesh>
       <mesh
         ref={parkRingRef}
-        position={[gx, 0.075, HOME_GARAGE.garageParkPos[2]]}
+        position={[gx, 0.092, HOME_GARAGE.garageParkPos[2]]}
         rotation={[-Math.PI / 2, 0, 0]}
       >
         <ringGeometry args={[2.3, 2.85, 42]} />
@@ -264,7 +269,7 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
       </mesh>
 
       {/* ==================== 2-STORY CONTEMPORARY ARCHITECTURAL VILLA ==================== */}
-      <group position={[-46.5, 0, -169.5]}>
+      <group position={[-47.2, 0, -169.5]}>
         {/* Limestone Base Plinth & Teak Wood Porch Deck + Front Entry Steps */}
         <mesh position={[0, 0.35, 0]} material={assets.slateMat} receiveShadow castShadow>
           <boxGeometry args={[14.8, 0.7, 13.6]} />
@@ -415,7 +420,7 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
         </mesh>
         {/* Painted Epoxy Bay Lines & Wheel Stop Chocks */}
         {[-2.2, 2.2].map((bx) => (
-          <mesh key={bx} position={[bx, 0.085, -0.6]} rotation={[-Math.PI / 2, 0, 0]}>
+          <mesh key={bx} position={[bx, 0.088, -0.6]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[0.1, 6.8]} />
             <meshBasicMaterial color="#e2e8f0" transparent opacity={0.55} />
           </mesh>
@@ -474,13 +479,13 @@ export function HomeGarage3D({ collectedKeys = [], garageOpenProgressRef }) {
 
         {/* Cedar Lintel Fascia + Overhanging Dark Standing-Seam Garage Canopy */}
         <mesh position={[0, 4.35, 4.55]} material={assets.woodMat} castShadow>
-          <boxGeometry args={[11.2, 0.48, 0.55]} />
+          <boxGeometry args={[11.2, 0.44, 0.55]} />
         </mesh>
-        <mesh position={[0, 4.78, 0.1]} material={assets.slateMat} castShadow receiveShadow>
-          <boxGeometry args={[12.8, 0.45, 10.6]} />
+        <mesh position={[0, 4.86, 0.1]} material={assets.slateMat} castShadow receiveShadow>
+          <boxGeometry args={[12.8, 0.42, 10.6]} />
         </mesh>
-        <mesh position={[0, 5.15, 0]} material={assets.slateMat} castShadow>
-          <boxGeometry args={[12.0, 0.35, 9.6]} />
+        <mesh position={[0, 5.22, 0]} material={assets.slateMat} castShadow>
+          <boxGeometry args={[12.0, 0.32, 9.6]} />
         </mesh>
 
         {/* Glowing Interior Parking Backboard */}

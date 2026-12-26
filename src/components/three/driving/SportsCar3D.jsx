@@ -32,8 +32,8 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef }) {
   const doorPivotRef = useRef(null);
   const steeringWheelRef = useRef(null);
   const brakeLightMatRef = useRef(null);
-  const reverseLightMatRef = useRef(null);
-  const headlightMatRef = useRef(null);
+  const reverseLightMatRefs = useRef([]);
+  const headlightMatRefs = useRef([]);
   const headSpotLRef = useRef(null);
   const headSpotRRef = useRef(null);
   const headTargetL = useMemo(() => {
@@ -191,14 +191,14 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef }) {
     if (brakeLightMatRef.current) {
       brakeLightMatRef.current.emissiveIntensity = tel.braking ? 3.8 : 1.1;
     }
-    if (reverseLightMatRef.current) {
-      reverseLightMatRef.current.emissiveIntensity = tel.reversing ? 3.2 : 0.05;
-    }
-    const dusk = THREE.MathUtils.clamp(((timeOfDayRef?.current ?? 0.25) - 0.28) / 0.45, 0, 1);
+    reverseLightMatRefs.current.forEach((m) => {
+      if (m) m.emissiveIntensity = tel.reversing ? 3.2 : 0.05;
+    });
+    const dusk = THREE.MathUtils.clamp(((timeOfDayRef?.current ?? 0.16) - 0.44) / 0.4, 0, 1);
     const lightsOn = tel.occupied || dusk > 0.12;
-    if (headlightMatRef.current) {
-      headlightMatRef.current.emissiveIntensity = lightsOn ? 1.9 + dusk * 2.5 : 0.85;
-    }
+    headlightMatRefs.current.forEach((m) => {
+      if (m) m.emissiveIntensity = lightsOn ? 1.9 + dusk * 2.5 : 0.85;
+    });
     const spotPower = lightsOn ? dusk * 44 + 8 : 0;
     if (headSpotLRef.current) headSpotLRef.current.intensity = spotPower;
     if (headSpotRRef.current) headSpotRRef.current.intensity = spotPower;
@@ -477,7 +477,7 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef }) {
           </mesh>
 
           {/* ==================== HEADLIGHTS, TAILBAR, PLATES & SOFT AO SHADOW ==================== */}
-          {[-0.64, 0.64].map((hx) => (
+          {[-0.64, 0.64].map((hx, idx) => (
             <group key={hx} position={[hx, 0.57, 2.13]} rotation={[0.1, hx > 0 ? -0.18 : 0.18, 0]}>
               {/* Smoked dark headlight housing */}
               <mesh>
@@ -488,7 +488,9 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef }) {
               <mesh position={[0, -0.02, 0.032]}>
                 <boxGeometry args={[0.3, 0.022, 0.015]} />
                 <meshStandardMaterial
-                  ref={hx > 0 ? headlightMatRef : undefined}
+                  ref={(el) => {
+                    headlightMatRefs.current[idx] = el;
+                  }}
                   color="#e0f2fe"
                   emissive="#bae6fd"
                   emissiveIntensity={1.5}
@@ -535,11 +537,13 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef }) {
               emissiveIntensity={1.1}
             />
           </mesh>
-          {[-0.58, 0.58].map((rx) => (
+          {[-0.58, 0.58].map((rx, idx) => (
             <mesh key={rx} position={[rx, 0.64, -2.15]}>
               <boxGeometry args={[0.16, 0.035, 0.03]} />
               <meshStandardMaterial
-                ref={rx > 0 ? reverseLightMatRef : undefined}
+                ref={(el) => {
+                  reverseLightMatRefs.current[idx] = el;
+                }}
                 color="#f8fafc"
                 emissive="#ffffff"
                 emissiveIntensity={0.05}
@@ -586,9 +590,9 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef }) {
                 spinRefs.current[idx] = el;
               }}
             >
-              {/* Rounded sidewall radial tire profile */}
+              {/* Rounded sidewall radial tire profile (outer tread flush past sidewall) */}
               <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-                <cylinderGeometry args={[0.355, 0.355, w.front ? 0.22 : 0.25, 30]} />
+                <cylinderGeometry args={[0.358, 0.358, w.front ? 0.22 : 0.25, 30]} />
                 <meshStandardMaterial color="#141820" roughness={0.84} metalness={0.08} />
               </mesh>
               {[-1, 1].map((sw) => (
@@ -597,7 +601,7 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef }) {
                   position={[sw * (w.front ? 0.095 : 0.11), 0, 0]}
                   rotation={[0, Math.PI / 2, 0]}
                 >
-                  <torusGeometry args={[0.305, 0.056, 10, 28]} />
+                  <torusGeometry args={[0.298, 0.054, 10, 28]} />
                   <meshStandardMaterial color="#161a22" roughness={0.8} metalness={0.08} />
                 </mesh>
               ))}

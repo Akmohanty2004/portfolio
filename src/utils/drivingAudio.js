@@ -130,7 +130,7 @@ export class DrivingAudioEngine {
     this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.08);
   }
 
-  updateTelemetry({ activeCar, absSpeedKmh, throttle, driftIntensity }) {
+  updateTelemetry({ activeCar, absSpeedKmh, throttle, driftIntensity, vehicleType = "car" }) {
     if (!this.started || !this.ctx) return;
     const now = this.ctx.currentTime;
 
@@ -141,17 +141,23 @@ export class DrivingAudioEngine {
       return;
     }
 
-    // 6-speed gearbox sawtooth RPM curve
-    const speedRatio = Math.min(1, absSpeedKmh / 145);
-    const gearSaw = ((speedRatio * 5.2) % 1) * 0.68 + speedRatio * 0.32;
+    const isBike = vehicleType === "bike";
+    // 6-speed gearbox curve (GT coupe V8 burble vs high-revving inline-4 Superbike scream!)
+    const maxKmh = isBike ? 205 : 145;
+    const speedRatio = Math.min(1, absSpeedKmh / maxKmh);
+    const gearSaw = ((speedRatio * (isBike ? 5.8 : 5.2)) % 1) * 0.68 + speedRatio * 0.32;
     const rpmNorm = Math.min(1, 0.12 + gearSaw * 0.78 + (throttle > 0 ? 0.14 : 0));
 
-    const baseFreq = 44 + rpmNorm * 108;
+    const baseFreq = isBike ? 112 + rpmNorm * 285 : 44 + rpmNorm * 108;
     this.oscLow.frequency.setTargetAtTime(baseFreq, now, 0.04);
-    this.oscMid.frequency.setTargetAtTime(baseFreq * 1.98, now, 0.04);
-    this.oscFilter.frequency.setTargetAtTime(160 + rpmNorm * 720, now, 0.05);
+    this.oscMid.frequency.setTargetAtTime(baseFreq * (isBike ? 2.02 : 1.98), now, 0.04);
+    this.oscFilter.frequency.setTargetAtTime(
+      isBike ? 380 + rpmNorm * 1450 : 160 + rpmNorm * 720,
+      now,
+      0.05
+    );
     this.engineGain.gain.setTargetAtTime(
-      throttle > 0 ? 0.26 + rpmNorm * 0.18 : 0.13 + rpmNorm * 0.08,
+      throttle > 0 ? (isBike ? 0.22 : 0.26) + rpmNorm * 0.18 : 0.12 + rpmNorm * 0.08,
       now,
       0.06
     );
@@ -182,19 +188,20 @@ export class DrivingAudioEngine {
     osc.stop(now + 0.15);
   }
 
-  playIgnition() {
+  playIgnition(vehicleType = "car") {
     this.resume();
     if (!this.ctx || !this.masterGain || this.muted) return;
+    const isBike = vehicleType === "bike";
     const now = this.ctx.currentTime;
     const osc = this.ctx.createOscillator();
     const filter = this.ctx.createBiquadFilter();
     const g = this.ctx.createGain();
     osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(52, now);
-    osc.frequency.exponentialRampToValueAtTime(175, now + 0.28);
-    osc.frequency.exponentialRampToValueAtTime(64, now + 0.85);
+    osc.frequency.setValueAtTime(isBike ? 115 : 52, now);
+    osc.frequency.exponentialRampToValueAtTime(isBike ? 420 : 175, now + 0.26);
+    osc.frequency.exponentialRampToValueAtTime(isBike ? 132 : 64, now + 0.85);
     filter.type = "lowpass";
-    filter.frequency.setValueAtTime(920, now);
+    filter.frequency.setValueAtTime(isBike ? 1850 : 920, now);
     g.gain.setValueAtTime(0.02, now);
     g.gain.linearRampToValueAtTime(0.45, now + 0.16);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.92);

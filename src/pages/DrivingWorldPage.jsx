@@ -23,6 +23,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
   const [seasonMode, setSeasonMode] = useState("auto");
+  const [vehicleType, setVehicleType] = useState("car");
 
   // Autonomous Tour State
   const [autoTourActive, setAutoTourActive] = useState(false);
@@ -202,10 +203,24 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
 
   const handleStartJourney = useCallback(() => {
     audioEngine.resume();
-    audioEngine.playIgnition();
+    audioEngine.playIgnition(vehicleType);
     setCameraView("chase");
     setExperiencePhase("driving");
-  }, [audioEngine]);
+  }, [audioEngine, vehicleType]);
+
+  const handleToggleVehicleType = useCallback(
+    (nextType) => {
+      setVehicleType((cur) => {
+        const resolved = typeof nextType === "string" ? nextType : cur === "car" ? "bike" : "car";
+        if (resolved !== cur) {
+          audioEngine.resume();
+          audioEngine.playIgnition(resolved);
+        }
+        return resolved;
+      });
+    },
+    [audioEngine]
+  );
 
   const handleDestinationNearby = useCallback((dest) => {
     setNearbyDest((prev) => {
@@ -341,6 +356,8 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
 
       if (code === "KeyC" && (experiencePhase === "driving" || experiencePhase === "cockpit_ready")) {
         handleCycleCamera();
+      } else if (code === "KeyV") {
+        handleToggleVehicleType();
       } else if (code === "KeyE") {
         if (experiencePhase === "driving" || experiencePhase === "on_foot") {
           handleToggleVehicle();
@@ -414,6 +431,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
     audioEngine,
     handleCycleCamera,
     handleToggleVehicle,
+    handleToggleVehicleType,
     handleSitInside,
   ]);
 
@@ -499,6 +517,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
         modalOpen={autoTourPausedAtStop}
         graphicsQuality={graphicsQuality}
         seasonMode={seasonMode}
+        vehicleType={vehicleType}
         activeDestId={nearbyDest?.id}
         activeSkill={activeSkill}
         autoTourActive={autoTourActive}
@@ -528,6 +547,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
           experiencePhase={experiencePhase}
           autoTourActive={autoTourActive}
           gameComplete={gameComplete}
+          vehicleType={vehicleType}
           onSitInside={handleSitInside}
           onStartAutoTour={() => handleStartAutoTour(false)}
           onExploreOnFoot={handleExploreOnFoot}
@@ -559,6 +579,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
         showTouchControls={showTouchControls}
         autoTourActive={autoTourActive}
         autoTourTargetIdx={autoTourTargetIdx}
+        vehicleType={vehicleType}
         collectedKeys={collectedKeys}
         garageUnlocked={garageUnlocked}
         nearHomeGarage={nearHomeGarage}
@@ -567,6 +588,7 @@ export default function DrivingWorldPage({ onBackToPortfolio }) {
         onToggleMute={handleToggleMute}
         onCycleCamera={handleCycleCamera}
         onToggleExitEnter={handleToggleVehicle}
+        onToggleVehicleType={handleToggleVehicleType}
         onCycleSeasonMode={() =>
           setSeasonMode((cur) => SEASON_MODES[(SEASON_MODES.indexOf(cur) + 1) % SEASON_MODES.length])
         }

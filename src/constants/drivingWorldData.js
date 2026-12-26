@@ -9,9 +9,11 @@ const seeded = (n) => {
   return s - Math.floor(s);
 };
 
-// Smooth closed clockwise grand-parkway loop (~940m perimeter)
+// Smooth closed clockwise grand-parkway loop (~997m perimeter) with pinned North Boulevard
 export const WORLD_CURVE_POINTS = [
   [-65, -140],
+  [-34, -140],
+  [-12, -140],
   [35, -140],
   [115, -110],
   [158, -30],
@@ -399,7 +401,11 @@ export function sampleOpenWorldTerrainY(x, z) {
   plazaFlatten = Math.min(plazaFlatten, smoothstep(20, 34, dHome), smoothstep(13, 24, dDriveway));
 
   const lakeDist = Math.hypot(x + 10, z - 5);
-  const lakeCarve = lakeDist < 54 ? smoothstep(54, 24, lakeDist) * 2.4 : 0;
+  // Flatten hills smoothly around the lake rim so water surface (-0.82m) meets a clean continuous shoreline
+  const lakeFlatMask = smoothstep(38, 64, lakeDist);
+  const lakeRim = lakeDist < 54 && lakeDist >= 37.5 ? smoothstep(54, 38, lakeDist) * -0.56 : 0;
+  const lakeCarve =
+    lakeDist < 37.5 ? -0.56 - smoothstep(37.5, 22, lakeDist) * 2.05 : lakeRim;
 
   const r = Math.hypot(x, z);
   const outerRidge = r > 215 ? Math.pow((r - 215) / 28, 1.55) * 3.8 : 0;
@@ -408,16 +414,17 @@ export function sampleOpenWorldTerrainY(x, z) {
     Math.sin(x * 0.062 + 1.1) * Math.sin(z * 0.055) * 1.65 +
     outerRidge;
 
-  return hills * roadFlatten * plazaFlatten - lakeCarve;
+  return hills * roadFlatten * plazaFlatten * lakeFlatMask + lakeCarve * plazaFlatten;
 }
 
 /**
  * Unified vehicle ground contact height accounting for the raised 0.048m asphalt/plaza pavement deck
- * so tires sit flush on top of roads and plazas across every game phase and teleport.
+ * with smooth ramp transitions (zero abrupt vertical snap on hill slopes).
  */
 export function sampleVehicleGroundY(x, z) {
   const baseY = sampleOpenWorldTerrainY(x, z);
-  return baseY > -0.05 && baseY < 0.14 ? baseY + 0.048 : baseY;
+  const deckBlend = smoothstep(-0.18, -0.02, baseY) * (1 - smoothstep(0.08, 0.36, baseY));
+  return baseY + 0.048 * deckBlend;
 }
 
 function distSqToSegment2D(px, pz, ax, az, bx, bz) {
@@ -518,7 +525,7 @@ export const PROP_PLACEMENTS = (() => {
     const scale = 0.7 + seeded(i * 11) * 1.25;
     boulders.push({
       x,
-      y: sampleOpenWorldTerrainY(x, z) + 0.15,
+      y: sampleOpenWorldTerrainY(x, z) - 0.04,
       z,
       scale,
       rot: seeded(i * 13) * Math.PI,
@@ -697,15 +704,17 @@ export function resolveWorldCollisions(x, z, entityRadius = 1.95, garageUnlocked
     }
   }
 
-  // Closed Garage Door Gate (blocks crossing the z = -159.1 sill plane until all 7 keys are collected)
+  // Closed Garage Door Gate (blocks car nose cleanly outside z = -159.1 door plane until all 7 keys collected)
   if (!garageUnlocked && Math.abs(outX - HOME_GARAGE.garageParkPos[0]) < 5.6) {
-    if (outZ >= -159.6 && outZ < -157.8) {
-      outZ = -157.8;
+    const frontPad = -159.1 + Math.max(1.15, entityRadius + 0.15);
+    const backPad = -159.1 - Math.max(1.15, entityRadius + 0.15);
+    if (outZ >= -159.1 && outZ < frontPad) {
+      outZ = frontPad;
       hitNx = 0;
       hitNz = 1;
       collided = true;
-    } else if (outZ > -161.2 && outZ < -159.6) {
-      outZ = -161.2;
+    } else if (outZ > backPad && outZ < -159.1) {
+      outZ = backPad;
       hitNx = 0;
       hitNz = -1;
       collided = true;

@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { PROFILE } from "../../../constants/portfolioData";
 import { WORLD_DESTINATIONS, WORLD_SKILLS, getDestinationBannerPose } from "../../../constants/drivingWorldData";
 import { GltfModelSlot } from "./GltfModelSlot";
+import { createFoliageCanopyTexture } from "../realisticAssets";
 import {
   createBannerSignTexture,
   createBrickPbrMaps,
@@ -144,7 +145,7 @@ function DestinationPlazaBeacon({ dest, activeDestId, slateMat, onInspectDestina
       <group position={dest.stopPos}>
         <mesh
           ref={ringRef}
-          position={[0, 0.06, 0]}
+          position={[0, 0.066, 0]}
           rotation={[-Math.PI / 2, 0, 0]}
           onClick={(e) => {
             e.stopPropagation();
@@ -154,7 +155,7 @@ function DestinationPlazaBeacon({ dest, activeDestId, slateMat, onInspectDestina
           <ringGeometry args={[3.4, 4.05, 52]} />
           <meshBasicMaterial color={dest.accent} transparent opacity={0.82} side={THREE.DoubleSide} />
         </mesh>
-        <mesh position={[0, 0.052, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+        <mesh position={[0, 0.058, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <circleGeometry args={[3.35, 42]} />
           <meshBasicMaterial color={dest.accent} transparent opacity={0.1} />
         </mesh>
@@ -255,28 +256,28 @@ function AboutVillaBuilding({ mats, waterNormal, dest, onInspect }) {
         </mesh>
       ))}
 
-      {/* Coping Stone Infinity Pool + Normal-Mapped Water + Teak Poolside Loungers */}
-      <mesh position={[0, 0.92, 5.2]} material={mats.stuccoMat} receiveShadow>
-        <boxGeometry args={[12.2, 0.12, 3.4]} />
+      {/* Coping Stone Infinity Pool + Normal-Mapped Water + Teak Poolside Loungers (clear of water!) */}
+      <mesh position={[0, 0.92, 5.3]} material={mats.stuccoMat} receiveShadow>
+        <boxGeometry args={[12.2, 0.12, 3.0]} />
       </mesh>
-      <mesh position={[0, 0.99, 5.2]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[11.4, 2.65]} />
+      <mesh position={[0, 1.0, 5.3]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[11.4, 2.3]} />
         <meshPhysicalMaterial
           color="#0284c7"
           normalMap={waterNormal}
           normalScale={new THREE.Vector2(0.24, 0.24)}
           roughness={0.05}
-          metalness={0.48}
+          metalness={0.32}
           clearcoat={1}
         />
       </mesh>
       {[-3.8, -2.5].map((lx) => (
-        <group key={lx} position={[lx, 1.0, 3.25]}>
+        <group key={lx} position={[lx, 0.9, 2.55]}>
           <mesh position={[0, 0.18, 0]} material={mats.woodMat} castShadow>
-            <boxGeometry args={[0.72, 0.1, 1.55]} />
+            <boxGeometry args={[0.72, 0.1, 1.45]} />
           </mesh>
-          <mesh position={[0, 0.34, -0.58]} rotation={[0.45, 0, 0]} material={mats.woodMat} castShadow>
-            <boxGeometry args={[0.72, 0.08, 0.55]} />
+          <mesh position={[0, 0.34, -0.52]} rotation={[0.45, 0, 0]} material={mats.woodMat} castShadow>
+            <boxGeometry args={[0.72, 0.08, 0.52]} />
           </mesh>
         </group>
       ))}
@@ -393,21 +394,21 @@ function UniversityCampusBuilding({ mats, waterNormal, dest, onInspect }) {
       <mesh position={[0, 17.1, -2.5]} rotation={[0, Math.PI / 4, 0]} material={mats.copperMat} castShadow>
         <coneGeometry args={[3.5, 3.6, 4]} />
       </mesh>
-      <mesh position={[0, 12.5, -0.24]}>
+      <mesh position={[0, 12.5, -0.26]}>
         <circleGeometry args={[1.25, 28]} />
         <meshStandardMaterial color="#fef3c7" emissive="#fbbf24" emissiveIntensity={1.1} />
       </mesh>
-      <mesh position={[0, 12.5, -0.22]}>
+      <mesh position={[0, 12.5, -0.21]}>
         <ringGeometry args={[1.2, 1.38, 32]} />
         <meshStandardMaterial color="#1e293b" metalness={0.84} roughness={0.2} />
       </mesh>
-      <group ref={hourHandRef} position={[0, 12.5, -0.2]}>
+      <group ref={hourHandRef} position={[0, 12.5, -0.15]}>
         <mesh position={[0, 0.34, 0]}>
           <boxGeometry args={[0.1, 0.68, 0.04]} />
           <meshStandardMaterial color="#0f172a" />
         </mesh>
       </group>
-      <group ref={minHandRef} position={[0, 12.5, -0.18]}>
+      <group ref={minHandRef} position={[0, 12.5, -0.09]}>
         <mesh position={[0, 0.48, 0]}>
           <boxGeometry args={[0.065, 0.96, 0.04]} />
           <meshStandardMaterial color="#0f172a" />
@@ -478,14 +479,14 @@ function UniversityCampusBuilding({ mats, waterNormal, dest, onInspect }) {
       <mesh position={[0, 0.9, 6.2]} material={mats.stuccoMat} receiveShadow castShadow>
         <cylinderGeometry args={[2.5, 2.85, 0.58, 32]} />
       </mesh>
-      <mesh position={[0, 1.22, 6.2]}>
-        <cylinderGeometry args={[2.1, 2.1, 0.1, 32]} />
+      <mesh position={[0, 1.13, 6.2]}>
+        <cylinderGeometry args={[2.1, 2.1, 0.08, 32]} />
         <meshPhysicalMaterial
           color="#0284c7"
           normalMap={waterNormal}
           normalScale={new THREE.Vector2(0.25, 0.25)}
           roughness={0.05}
-          metalness={0.42}
+          metalness={0.32}
           clearcoat={1}
         />
       </mesh>
@@ -560,7 +561,7 @@ function InternshipsDistrictBuildings({ mats, dest, onInspect }) {
         </mesh>
         {exps[0] && (
           <WorldInfoBoard
-            position={[0, 4.6, 4.45]}
+            position={[0, 4.6, 3.98]}
             showPylons={false}
             width={7.0}
             height={4.55}
@@ -601,7 +602,7 @@ function InternshipsDistrictBuildings({ mats, dest, onInspect }) {
         </mesh>
         {exps[1] && (
           <WorldInfoBoard
-            position={[0, 5.0, 4.65]}
+            position={[0, 5.0, 4.22]}
             showPylons={false}
             width={7.2}
             height={4.65}
@@ -624,7 +625,7 @@ function InternshipsDistrictBuildings({ mats, dest, onInspect }) {
         </mesh>
         <mesh
           position={[0, 6.4, 0]}
-          rotation={[Math.PI / 2, 0, 0]}
+          rotation={[-Math.PI / 2, 0, 0]}
           material={mats.slateMat}
           castShadow
         >
@@ -645,7 +646,7 @@ function InternshipsDistrictBuildings({ mats, dest, onInspect }) {
         ))}
         {exps[2] && (
           <WorldInfoBoard
-            position={[0, 3.6, 4.55]}
+            position={[0, 3.6, 4.24]}
             showPylons={false}
             width={7.0}
             height={4.55}
@@ -706,7 +707,7 @@ function SkillHoloNode({ skill, index, total, isSelected, onHoverSkill, register
         </mesh>
       </group>
       <sprite position={[0, 1.62, 0]} scale={[3.8, 1.32, 1]}>
-        <spriteMaterial map={plateTex} transparent />
+        <spriteMaterial map={plateTex} transparent depthWrite={false} />
       </sprite>
     </group>
   );
@@ -739,8 +740,8 @@ function SkillsTechLab({ mats, dest, activeSkill, onHoverSkill, onInspect }) {
       <mesh position={[0, 0.65, 0]} material={mats.slateMat} receiveShadow castShadow>
         <cylinderGeometry args={[14.2, 14.8, 0.45, 48]} />
       </mesh>
-      <mesh position={[0, 4.2, 0]} castShadow>
-        <icosahedronGeometry args={[5.8, 2]} />
+      <mesh position={[0, 6.2, 0]} castShadow>
+        <icosahedronGeometry args={[5.35, 2]} />
         <meshPhysicalMaterial
           color="#bae6fd"
           transparent
@@ -751,13 +752,13 @@ function SkillsTechLab({ mats, dest, activeSkill, onHoverSkill, onInspect }) {
         />
       </mesh>
       {[0, 0.65, -0.65, 1.25].map((rx, idx) => (
-        <mesh key={idx} position={[0, 4.2, 0]} rotation={[rx, idx * 0.9, 0]}>
-          <torusGeometry args={[5.96, 0.11, 10, 48]} />
+        <mesh key={idx} position={[0, 6.2, 0]} rotation={[rx, idx * 0.9, 0]}>
+          <torusGeometry args={[5.52, 0.11, 10, 48]} />
           <meshStandardMaterial color="#cbd5e1" metalness={0.88} roughness={0.22} />
         </mesh>
       ))}
-      <mesh position={[0, 4.6, 0]}>
-        <cylinderGeometry args={[0.9, 1.4, 8.2, 24]} />
+      <mesh position={[0, 5.2, 0]}>
+        <cylinderGeometry args={[0.9, 1.4, 8.6, 24]} />
         <meshStandardMaterial color="#0ea5e9" emissive="#0284c7" emissiveIntensity={1.65} />
       </mesh>
 
@@ -868,10 +869,10 @@ function ProjectsTechPark({ mats, dest, onSelectProjectBuilding }) {
               <boxGeometry args={[5.4, s.h, 5.2]} />
               <meshPhysicalMaterial
                 map={mats.coolGlass}
-                color="#1f2937"
-                metalness={0.5}
-                roughness={0.2}
-                clearcoat={0.68}
+                color="#b8cde0"
+                metalness={0.46}
+                roughness={0.18}
+                clearcoat={0.78}
               />
             </mesh>
             {/* Architectural Glass Storefront Canopy & Double Door */}
@@ -892,12 +893,12 @@ function ProjectsTechPark({ mats, dest, onSelectProjectBuilding }) {
               <meshStandardMaterial color={proj.color} emissive={proj.color} emissiveIntensity={1.2} />
             </mesh>
             {/* Real Screenshot Preview Display + Anodized Frame */}
-            <mesh position={[0, 2.75, 2.68]}>
+            <mesh position={[0, 2.75, 2.72]}>
               <planeGeometry args={[4.6, 2.72]} />
               <meshBasicMaterial map={tex} />
             </mesh>
-            <mesh position={[0, 2.75, 2.63]}>
-              <boxGeometry args={[4.86, 2.98, 0.08]} />
+            <mesh position={[0, 2.75, 2.64]}>
+              <boxGeometry args={[4.86, 2.98, 0.09]} />
               <meshStandardMaterial color="#1e293b" metalness={0.84} roughness={0.22} />
             </mesh>
 
@@ -933,7 +934,7 @@ function CertificationsMuseum({ mats, dest, onInspect }) {
     const t = state.clock.elapsedTime;
     plaqueRefs.current.forEach((p, idx) => {
       if (!p) return;
-      p.position.y = 3.2 + Math.sin(t * 2 + idx) * 0.18;
+      p.position.y = 3.45 + Math.sin(t * 2 + idx) * 0.14;
     });
   });
 
@@ -964,25 +965,26 @@ function CertificationsMuseum({ mats, dest, onInspect }) {
       <mesh position={[0, 8.2, 0]} material={mats.slateMat} castShadow>
         <torusGeometry args={[10.5, 0.55, 12, 52]} />
       </mesh>
-      <mesh position={[0, 8.3, 0]}>
-        <sphereGeometry args={[9.8, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.45]} />
+      <mesh position={[0, 8.12, 0]}>
+        <sphereGeometry args={[10.18, 36, 20, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
         <meshPhysicalMaterial
           color="#c7d2fe"
           transparent
           opacity={0.34}
           roughness={0.05}
-          metalness={0.28}
+          metalness={0.24}
           clearcoat={1}
+          side={THREE.DoubleSide}
         />
       </mesh>
       {/* Oxidized Copper Dome Ribs & Roof Cupola Lantern */}
       {[0, 1, 2, 3].map((i) => (
-        <mesh key={i} position={[0, 8.3, 0]} rotation={[0, (i * Math.PI) / 4, 0]}>
-          <torusGeometry args={[9.85, 0.1, 8, 36, Math.PI]} />
+        <mesh key={i} position={[0, 8.12, 0]} rotation={[0, (i * Math.PI) / 4, 0]}>
+          <torusGeometry args={[10.22, 0.1, 8, 36, Math.PI]} />
           <primitive object={mats.copperMat} attach="material" />
         </mesh>
       ))}
-      <mesh position={[0, 18.2, 0]} material={mats.copperMat} castShadow>
+      <mesh position={[0, 18.3, 0]} material={mats.copperMat} castShadow>
         <cylinderGeometry args={[1.2, 1.4, 1.6, 16]} />
       </mesh>
 
@@ -1047,35 +1049,43 @@ function ContactCommunicationTower({ mats, waterNormal, dest, onInspect }) {
         <cylinderGeometry args={[13.2, 14.8, 0.9, 36]} />
       </mesh>
       {/* Entry Reflecting Pool */}
-      <mesh position={[0, 0.91, 8.6]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[12.5, 4.2]} />
+      <mesh position={[0, 0.94, 8.4]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[12.5, 3.8]} />
         <meshPhysicalMaterial
           color="#0e7490"
           normalMap={waterNormal}
           normalScale={new THREE.Vector2(0.18, 0.18)}
           roughness={0.05}
-          metalness={0.55}
+          metalness={0.32}
           clearcoat={1}
         />
       </mesh>
-      <mesh position={[0, 3.6, 7.8]} castShadow>
+      {/* Supported Entry Glass Canopy */}
+      <mesh position={[0, 3.6, 7.6]} castShadow>
         <boxGeometry args={[8.4, 0.24, 3.2]} />
         <meshPhysicalMaterial color="#a7f3d0" transparent opacity={0.46} roughness={0.08} metalness={0.35} />
       </mesh>
+      {[-3.6, 3.6].map((cx) => (
+        <mesh key={cx} position={[cx, 2.25, 8.9]} castShadow>
+          <cylinderGeometry args={[0.09, 0.11, 2.7, 10]} />
+          <meshStandardMaterial color="#e2e8f0" metalness={0.86} roughness={0.22} />
+        </mesh>
+      ))}
       <mesh position={[0, 12.5, 0]} castShadow receiveShadow>
         <cylinderGeometry args={[5.4, 7.2, 24, 8]} />
-        <meshPhysicalMaterial map={mats.warmGlass} roughness={0.1} metalness={0.62} clearcoat={0.92} />
+        <meshPhysicalMaterial map={mats.warmGlass} roughness={0.1} metalness={0.56} clearcoat={0.92} />
       </mesh>
       {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
         const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+        const rMid = 6.32;
         return (
           <mesh
             key={i}
-            position={[Math.cos(ang) * 6.3, 12.5, Math.sin(ang) * 6.3]}
-            rotation={[0, -ang, 0]}
+            position={[Math.cos(ang) * rMid, 12.5, Math.sin(ang) * rMid]}
+            rotation={[Math.sin(ang) * 0.075, -ang, -Math.cos(ang) * 0.075]}
             castShadow
           >
-            <boxGeometry args={[0.24, 24, 0.36]} />
+            <boxGeometry args={[0.24, 24.1, 0.36]} />
             <meshStandardMaterial color="#e2e8f0" metalness={0.88} roughness={0.2} />
           </mesh>
         );
@@ -1086,7 +1096,7 @@ function ContactCommunicationTower({ mats, waterNormal, dest, onInspect }) {
       </mesh>
       <group ref={beaconRingRef} position={[0, 21.5, 0]}>
         <mesh rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[6.9, 0.22, 12, 42]} />
+          <torusGeometry args={[5.98, 0.2, 12, 42]} />
           <meshStandardMaterial color="#34d399" emissive="#10b981" emissiveIntensity={1.65} />
         </mesh>
       </group>
@@ -1106,7 +1116,7 @@ function ContactCommunicationTower({ mats, waterNormal, dest, onInspect }) {
       </mesh>
 
       <WorldInfoBoard
-        position={[0, 0.9, 10.6]}
+        position={[0, 0.9, 12.2]}
         width={9.2}
         height={5.4}
         badge={dest.chapterTitle}
@@ -1184,8 +1194,9 @@ export function DestinationDistricts({
       }),
       { kind: "architecture", snowStrength: 0.88, wetStrength: 0.68 }
     );
+    const hedgeTex = createFoliageCanopyTexture("#1c4d27", "#2e7a36", "#64b247", { opaque: true });
     const hedgeMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({ color: "#276130", roughness: 0.88 }),
+      new THREE.MeshStandardMaterial({ map: hedgeTex, roughness: 0.88 }),
       { kind: "foliage", snowStrength: 0.95, wetStrength: 0.62 }
     );
     const copperMat = applySeasonalShader(
@@ -1201,6 +1212,7 @@ export function DestinationDistricts({
       wood,
       brick,
       waterNormal,
+      hedgeTex,
       stuccoMat,
       slateMat,
       woodMat,
@@ -1227,6 +1239,7 @@ export function DestinationDistricts({
       assets.brick.map.dispose();
       assets.brick.bumpMap.dispose();
       assets.waterNormal.dispose();
+      assets.hedgeTex.dispose();
       assets.stuccoMat.dispose();
       assets.slateMat.dispose();
       assets.woodMat.dispose();
