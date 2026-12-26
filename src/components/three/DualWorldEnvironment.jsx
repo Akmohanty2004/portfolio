@@ -3,6 +3,7 @@ import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { SCENE_ART } from "../../constants/portfolioData";
 import { DayWorldLife3D } from "./DayWorldLife3D";
+import { Waterfall3D } from "./Waterfall3D";
 import { createBarkPbrMaps, createGrassPbrMaps } from "./driving/drivingTextures";
 import {
   createFireflyTexture,
@@ -217,6 +218,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
   const dayFadeItemsRef = useRef([]);
   const prevNightAlphaRef = useRef(-1);
   const prevDayAlphaRef = useRef(-1);
+  const waterfallAlphaRef = useRef(isDayMode ? 1 : 0);
 
   const hemiRef = useRef(null);
   const sunLightRef = useRef(null);
@@ -648,6 +650,7 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
     const nightAlpha = 1 - smoothstep(0.02, 0.74, b);
     const dayAlpha = smoothstep(0.24, 0.96, b);
     const terrainAlpha = smoothstep(0.14, 0.84, b);
+    waterfallAlphaRef.current = terrainAlpha;
     const sunArc = smoothstep(0.14, 0.94, b);
     const twilightGlow = Math.sin(b * Math.PI);
 
@@ -1550,6 +1553,14 @@ export function DualWorldEnvironment({ isDayMode, themeBlendRef, scrollProgressR
           `}
         />
       </mesh>
+
+      <Waterfall3D
+        position={[-21.2, -0.35, -58.2]}
+        rotation={[0, Math.PI * 0.25, 0]}
+        scale={1.08}
+        alphaRef={waterfallAlphaRef}
+        mistCount={22}
+      />
 
       {/* ================= DAY MODE LIVING FLORA & SKY LIFE ================= */}
       <group ref={dayGroupRef}>

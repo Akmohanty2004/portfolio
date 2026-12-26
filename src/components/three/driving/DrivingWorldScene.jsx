@@ -22,6 +22,7 @@ import { DestinationDistricts } from "./DestinationDistricts";
 import { HomeGarage3D } from "./HomeGarage3D";
 import { WeatherEffects3D } from "./WeatherEffects3D";
 import { WorldLivingLife3D } from "./WorldLivingLife3D";
+import { Waterfall3D } from "../Waterfall3D";
 import { SEASON_UNIFORMS, resetSeasonUniforms } from "./seasonalMaterial";
 
 const SEASON_CYCLE = ["spring", "summer", "rain", "winter"];
@@ -1250,6 +1251,14 @@ function SimulationController({
       />
 
       <OpenWorldTerrain seasonStateRef={seasonStateRef} graphicsQuality={graphicsQuality} />
+      {/* Monumental Stratified Alpine Waterfall plunging into Central Valley Lake (facing arrival boulevard!) */}
+      <Waterfall3D
+        position={[-10, -0.82, 37.5]}
+        rotation={[0, Math.PI, 0]}
+        scale={2.05}
+        seasonal
+        mistCount={32}
+      />
       <WeatherEffects3D
         seasonStateRef={seasonStateRef}
         focusPosRef={focusPosRef}

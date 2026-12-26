@@ -208,7 +208,7 @@ const SEASON_PALETTES = {
     cloudLight: new THREE.Color("#ffffff"),
     cloudShade: new THREE.Color("#b4c9de"),
     fog: new THREE.Color("#cbe3f4"),
-    lake: new THREE.Color("#0c5f8a"),
+    lake: new THREE.Color("#198bb8"),
   },
   summer: {
     zenith: new THREE.Color("#2c5899"),
@@ -217,7 +217,7 @@ const SEASON_PALETTES = {
     cloudLight: new THREE.Color("#fff5e6"),
     cloudShade: new THREE.Color("#d0b69d"),
     fog: new THREE.Color("#ebd2b8"),
-    lake: new THREE.Color("#0b677e"),
+    lake: new THREE.Color("#1592ad"),
   },
   rain: {
     zenith: new THREE.Color("#334459"),
@@ -226,7 +226,7 @@ const SEASON_PALETTES = {
     cloudLight: new THREE.Color("#9aa8b8"),
     cloudShade: new THREE.Color("#3d4c5e"),
     fog: new THREE.Color("#768699"),
-    lake: new THREE.Color("#2c4657"),
+    lake: new THREE.Color("#3f6a82"),
   },
   winter: {
     zenith: new THREE.Color("#3c5a7e"),
@@ -581,13 +581,15 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
         <mesh ref={lakeRef} position={[-10, -0.82, 5]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <circleGeometry args={[37.8, 64]} />
           <meshPhysicalMaterial
-            color="#0b678f"
+            color="#198bb8"
+            emissive="#0a4a69"
+            emissiveIntensity={0.28}
             normalMap={textures.waterNormal}
             normalScale={new THREE.Vector2(0.32, 0.32)}
-            roughness={0.07}
-            metalness={0.22}
+            roughness={0.09}
+            metalness={0.18}
             transparent
-            opacity={0.89}
+            opacity={0.9}
             clearcoat={1}
             clearcoatRoughness={0.05}
             envMapIntensity={1.65}

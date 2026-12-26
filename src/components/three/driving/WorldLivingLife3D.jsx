@@ -452,7 +452,7 @@ function LakesidePlayAndBoats() {
     const t = state.clock.elapsedTime;
     if (boatRef.current) {
       const ang = t * 0.08;
-      boatRef.current.position.set(-10 + Math.cos(ang) * 18.5, -0.82, 5 + Math.sin(ang) * 18.5);
+      boatRef.current.position.set(-10 + Math.cos(ang) * 15.0, -0.82, 5 + Math.sin(ang) * 15.0);
       boatRef.current.rotation.y = -ang;
       boatRef.current.rotation.z = Math.sin(t * 1.5) * 0.04;
     }
