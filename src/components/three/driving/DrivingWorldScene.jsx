@@ -24,14 +24,50 @@ import { WeatherEffects3D } from "./WeatherEffects3D";
 import { WorldLivingLife3D } from "./WorldLivingLife3D";
 import { Waterfall3D } from "../Waterfall3D";
 import { SEASON_UNIFORMS, resetSeasonUniforms } from "./seasonalMaterial";
+import { createSafeCsmManager } from "./csmManager";
+import { VehicleReflectionProbe } from "./VehicleReflectionProbe";
+import { VolumetricTireSmoke3D } from "./VolumetricTireSmoke3D";
+import { PostFXPipeline, VolumetricSunShafts } from "./PostFXPipeline";
 
 const SEASON_CYCLE = ["spring", "summer", "rain", "winter"];
 
 const SEASON_LIGHT_CONFIG = {
-  spring: { sun: new THREE.Color("#fff5e0"), sunInt: 2.55, hemi: new THREE.Color("#b8def7"), hemiInt: 0.95 },
-  summer: { sun: new THREE.Color("#ffd9ad"), sunInt: 2.35, hemi: new THREE.Color("#f5dca8"), hemiInt: 0.88 },
-  rain: { sun: new THREE.Color("#b8c4d4"), sunInt: 1.45, hemi: new THREE.Color("#8899ad"), hemiInt: 0.88 },
-  winter: { sun: new THREE.Color("#e8eff8"), sunInt: 1.95, hemi: new THREE.Color("#d0e0f0"), hemiInt: 1.05 },
+  spring: {
+    sun: new THREE.Color("#fff4dc"),
+    sunDir: new THREE.Vector3(0.42, 0.62, -0.64).normalize(),
+    sunInt: 2.6,
+    shadowInt: 0.92,
+    hemi: new THREE.Color("#b8def7"),
+    hemiInt: 0.92,
+    wind: 0.45,
+  },
+  summer: {
+    sun: new THREE.Color("#ffd296"),
+    sunDir: new THREE.Vector3(0.66, 0.36, -0.65).normalize(),
+    sunInt: 2.75,
+    shadowInt: 1.0,
+    hemi: new THREE.Color("#f5dca8"),
+    hemiInt: 0.82,
+    wind: 0.35,
+  },
+  rain: {
+    sun: new THREE.Color("#b6c6d8"),
+    sunDir: new THREE.Vector3(0.28, 0.72, -0.58).normalize(),
+    sunInt: 1.42,
+    shadowInt: 0.38,
+    hemi: new THREE.Color("#8899ad"),
+    hemiInt: 0.94,
+    wind: 1.0,
+  },
+  winter: {
+    sun: new THREE.Color("#e8f1fb"),
+    sunDir: new THREE.Vector3(-0.6, 0.34, -0.72).normalize(),
+    sunInt: 2.15,
+    shadowInt: 0.95,
+    hemi: new THREE.Color("#d0e0f0"),
+    hemiInt: 1.0,
+    wind: 0.72,
+  },
 };
 
 class SceneErrorBoundary extends Component {
@@ -49,33 +85,84 @@ class SceneErrorBoundary extends Component {
 }
 
 /**
- * Dynamic sun & seasonal fill light tracking the vehicle/player for razor-sharp shadows
- * and bright daylight/rain/snow clarity across the entire open world.
+ * Seasonal Cascaded Shadow Maps (CSM) + Dynamic Fill Lighting:
+ * - High/Ultra/Medium: 3 texel-snapped CSM cascades covering crisp wheel/spoke shadows up close
+ *   (0-24m) and full tree/building/mountain shadows far into the valley (220m), shifting sun angle,
+ *   warmth, and penumbra softness dynamically per season!
+ * - Low: lightweight single shadow-tracking directionalLight fallback.
  */
-function DynamicSunLighting({ focusPosRef, seasonStateRef, graphicsQuality }) {
+function DynamicSunLighting({ focusPosRef, seasonStateRef, graphicsQuality, csmRef }) {
+  const { camera, scene } = useThree();
   const dirLightRef = useRef(null);
   const hemiRef = useRef(null);
   const targetObj = useMemo(() => new THREE.Object3D(), []);
-  const shadowsEnabled = graphicsQuality !== "low";
-  const shadowRes = graphicsQuality === "low" ? 512 : graphicsQuality === "medium" ? 1024 : 2048;
+  const tmpSunDir = useMemo(() => new THREE.Vector3(), []);
+  const tmpSunCol = useMemo(() => new THREE.Color(), []);
+  const scanTimerRef = useRef(0);
 
-  useFrame(() => {
+  const useCsm = graphicsQuality !== "low";
+  const csmMapSize = graphicsQuality === "ultra" ? 2048 : graphicsQuality === "high" ? 1536 : 1024;
+
+  useEffect(() => {
+    if (!useCsm) {
+      csmRef.current = null;
+      return;
+    }
+    const mgr = createSafeCsmManager({
+      camera,
+      scene,
+      cascades: 3,
+      maxFar: 220,
+      shadowMapSize: csmMapSize,
+    });
+    csmRef.current = mgr;
+    mgr.scanScene();
+    const tId = setTimeout(() => mgr.scanScene(), 350);
+    return () => {
+      clearTimeout(tId);
+      if (csmRef.current === mgr) csmRef.current = null;
+      mgr.dispose();
+    };
+  }, [camera, scene, useCsm, csmMapSize, csmRef]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
     const s = seasonStateRef?.current || { from: "spring", to: "spring", blend: 0, rain: 0, snow: 0 };
     const cfgA = SEASON_LIGHT_CONFIG[s.from] || SEASON_LIGHT_CONFIG.spring;
     const cfgB = SEASON_LIGHT_CONFIG[s.to] || cfgA;
     const k = s.blend || 0;
 
-    const fx = focusPosRef.current?.x || 0;
-    const fz = focusPosRef.current?.z || 0;
+    tmpSunDir.lerpVectors(cfgA.sunDir, cfgB.sunDir, k).normalize();
+    tmpSunCol.lerpColors(cfgA.sun, cfgB.sun, k);
+    const sunInt = THREE.MathUtils.lerp(cfgA.sunInt, cfgB.sunInt, k);
+    const shadowInt = THREE.MathUtils.lerp(cfgA.shadowInt, cfgB.shadowInt, k);
+    const wind = THREE.MathUtils.lerp(cfgA.wind, cfgB.wind, k);
 
-    if (dirLightRef.current) {
-      const elev = THREE.MathUtils.lerp(56, 36, s.rain * 0.5 + s.snow * 0.4);
-      dirLightRef.current.position.set(fx + 36, elev, fz - 52);
+    // Sync shared GPU sun uniforms for sky dome, leaf translucency, clearcoat flake & volumetric smoke!
+    SEASON_UNIFORMS.uSunDir.value.copy(tmpSunDir);
+    SEASON_UNIFORMS.uSunColor.value.copy(tmpSunCol);
+    SEASON_UNIFORMS.uSunIntensity.value = sunInt;
+    SEASON_UNIFORMS.uWindStrength.value = wind;
+
+    if (useCsm && csmRef.current) {
+      csmRef.current.setSun(tmpSunDir, tmpSunCol, sunInt, shadowInt);
+      scanTimerRef.current += dt;
+      if (scanTimerRef.current > 1.2) {
+        scanTimerRef.current = 0;
+        csmRef.current.scanScene();
+      }
+    } else if (dirLightRef.current) {
+      const fx = focusPosRef.current?.x || 0;
+      const fz = focusPosRef.current?.z || 0;
+      dirLightRef.current.position.set(
+        fx + tmpSunDir.x * 78,
+        tmpSunDir.y * 78,
+        fz + tmpSunDir.z * 78
+      );
       targetObj.position.set(fx, 0, fz);
       targetObj.updateMatrixWorld();
-
-      dirLightRef.current.color.lerpColors(cfgA.sun, cfgB.sun, k);
-      dirLightRef.current.intensity = THREE.MathUtils.lerp(cfgA.sunInt, cfgB.sunInt, k);
+      dirLightRef.current.color.copy(tmpSunCol);
+      dirLightRef.current.intensity = sunInt;
     }
 
     if (hemiRef.current) {
@@ -86,24 +173,19 @@ function DynamicSunLighting({ focusPosRef, seasonStateRef, graphicsQuality }) {
 
   return (
     <>
-      <primitive object={targetObj} />
-      <hemisphereLight ref={hemiRef} color="#bae6fd" groundColor="#2c4732" intensity={1.02} />
-      <directionalLight
-        ref={dirLightRef}
-        target={targetObj}
-        position={[45, 52, -55]}
-        intensity={2.6}
-        castShadow={shadowsEnabled}
-        shadow-mapSize={[shadowRes, shadowRes]}
-        shadow-bias={-0.0003}
-        shadow-normalBias={0.03}
-        shadow-camera-near={10}
-        shadow-camera-far={185}
-        shadow-camera-left={-58}
-        shadow-camera-right={58}
-        shadow-camera-top={58}
-        shadow-camera-bottom={-58}
-      />
+      <hemisphereLight ref={hemiRef} color="#bae6fd" groundColor="#2c4732" intensity={0.95} />
+      {!useCsm && (
+        <>
+          <primitive object={targetObj} />
+          <directionalLight
+            ref={dirLightRef}
+            target={targetObj}
+            position={[45, 52, -55]}
+            intensity={2.6}
+            castShadow={false}
+          />
+        </>
+      )}
     </>
   );
 }
@@ -148,6 +230,8 @@ function SimulationController({
   const bikeRef = useRef(null);
   const bikeRiderRef = useRef(null);
   const avatarRef = useRef(null);
+  const envMapRef = useRef(null);
+  const csmRef = useRef(null);
   const vehicleTypeRef = useRef(vehicleType);
   useEffect(() => {
     vehicleTypeRef.current = vehicleType;
@@ -1248,6 +1332,17 @@ function SimulationController({
         focusPosRef={focusPosRef}
         seasonStateRef={seasonStateRef}
         graphicsQuality={graphicsQuality}
+        csmRef={csmRef}
+      />
+
+      <VehicleReflectionProbe
+        carRef={carRef}
+        bikeRef={bikeRef}
+        avatarRef={avatarRef}
+        carPhysRef={carPhys}
+        vehicleTypeRef={vehicleTypeRef}
+        envMapRef={envMapRef}
+        graphicsQuality={graphicsQuality}
       />
 
       <OpenWorldTerrain seasonStateRef={seasonStateRef} graphicsQuality={graphicsQuality} />
@@ -1259,11 +1354,20 @@ function SimulationController({
         seasonal
         mistCount={32}
       />
+      <VolumetricSunShafts seasonStateRef={seasonStateRef} />
       <WeatherEffects3D
         seasonStateRef={seasonStateRef}
         focusPosRef={focusPosRef}
         carPhysRef={carPhys}
         vehicleTypeRef={vehicleTypeRef}
+        graphicsQuality={graphicsQuality}
+        disableWake
+      />
+      <VolumetricTireSmoke3D
+        carPhysRef={carPhys}
+        telemetryRef={telemetryRef}
+        vehicleTypeRef={vehicleTypeRef}
+        seasonStateRef={seasonStateRef}
         graphicsQuality={graphicsQuality}
       />
       <InstancedWorldProps
@@ -1289,13 +1393,32 @@ function SimulationController({
         collectedKeys={collectedKeys}
         garageOpenProgressRef={garageOpenProgressRef}
       />
-      <SportsCar3D carRef={carRef} telemetryRef={telemetryRef} timeOfDayRef={timeOfDayRef} />
-      <Superbike3D bikeRef={bikeRef} telemetryRef={telemetryRef} timeOfDayRef={timeOfDayRef}>
+      <SportsCar3D
+        carRef={carRef}
+        telemetryRef={telemetryRef}
+        timeOfDayRef={timeOfDayRef}
+        envMapRef={envMapRef}
+      />
+      <Superbike3D
+        bikeRef={bikeRef}
+        telemetryRef={telemetryRef}
+        timeOfDayRef={timeOfDayRef}
+        envMapRef={envMapRef}
+      >
         <group position={[0, 0.08, -0.26]}>
           <DriverAvatar3D avatarRef={bikeRiderRef} animStateRef={bikeRiderAnimRef} />
         </group>
       </Superbike3D>
       <DriverAvatar3D avatarRef={avatarRef} animStateRef={avatarAnimRef} />
+      {graphicsQuality !== "low" && (
+        <PostFXPipeline
+          csmRef={csmRef}
+          carPhysRef={carPhys}
+          vehicleTypeRef={vehicleTypeRef}
+          seasonStateRef={seasonStateRef}
+          graphicsQuality={graphicsQuality}
+        />
+      )}
     </>
   );
 }

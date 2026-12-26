@@ -10,13 +10,16 @@ import {
   sampleOpenWorldTerrainY,
 } from "../../../constants/drivingWorldData";
 import {
+  createAsphaltHeightMap,
   createAsphaltTextures,
   createGrassPbrMaps,
+  createPaverHeightMap,
   createPlazaPaverPbrMaps,
   createStuccoPbrMaps,
   createWaterNormalMap,
 } from "./drivingTextures";
-import { applySeasonalShader } from "./seasonalMaterial";
+import { SEASON_UNIFORMS, applySeasonalShader } from "./seasonalMaterial";
+import { applyParallaxOcclusionShader } from "./pbrShaders";
 
 const SKY_VERT = `
   varying vec3 vWorldPos;
@@ -271,16 +274,19 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
     asphalt.map.repeat.set(1, repeatLen);
     asphalt.bumpMap.repeat.set(1, repeatLen);
     asphalt.roughnessMap.repeat.set(1, repeatLen);
+    const asphaltHeight = createAsphaltHeightMap();
 
     const grass = createGrassPbrMaps(76);
     const paver = createPlazaPaverPbrMaps(6);
+    const paverHeight = createPaverHeightMap(6);
     const concrete = createStuccoPbrMaps("#9aa1a9", 1);
     const waterNormal = createWaterNormalMap(8);
 
-    return { asphalt, grass, paver, concrete, waterNormal };
+    return { asphalt, asphaltHeight, grass, paver, paverHeight, concrete, waterNormal, repeatLen };
   }, []);
 
   const materials = useMemo(() => {
+    const pomLayers = graphicsQuality === "low" ? 4 : graphicsQuality === "medium" ? 8 : 12;
     const terrainMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({
         map: textures.grass.map,
@@ -290,21 +296,43 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
         roughness: 0.9,
         metalness: 0.02,
       }),
-      { kind: "terrain", snowStrength: 1.0, wetStrength: 0.65 }
+      { kind: "terrain", snowStrength: 1.0, wetStrength: 0.65, translucency: false, wind: false }
     );
 
-    const asphaltMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({
-        map: textures.asphalt.map,
-        bumpMap: textures.asphalt.bumpMap,
-        bumpScale: 0.016,
-        roughnessMap: textures.asphalt.roughnessMap,
-        roughness: 0.78,
-        metalness: 0.08,
-        envMapIntensity: 1.55,
-      }),
-      { kind: "road", snowStrength: 0.96, wetStrength: 0.88 }
-    );
+    const asphaltMat =
+      graphicsQuality === "low"
+        ? applySeasonalShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.asphalt.map,
+              bumpMap: textures.asphalt.bumpMap,
+              bumpScale: 0.016,
+              roughnessMap: textures.asphalt.roughnessMap,
+              roughness: 0.78,
+              metalness: 0.08,
+              envMapIntensity: 1.55,
+            }),
+            { kind: "road", snowStrength: 0.96, wetStrength: 0.88, translucency: false, wind: false }
+          )
+        : applyParallaxOcclusionShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.asphalt.map,
+              roughnessMap: textures.asphalt.roughnessMap,
+              roughness: 0.76,
+              metalness: 0.08,
+              envMapIntensity: 1.65,
+            }),
+            {
+              heightMap: textures.asphaltHeight,
+              pomScale: 0.005,
+              layers: Math.max(5, pomLayers - 3),
+              uvRepeat: [1, textures.repeatLen],
+              maxDist: 36,
+              normalStrength: 0.85,
+              kind: "road",
+              snowStrength: 0.96,
+              wetStrength: 0.88,
+            }
+          );
 
     const shoulderMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({
@@ -314,7 +342,7 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
         roughness: 0.94,
         metalness: 0.02,
       }),
-      { kind: "architecture", snowStrength: 1.0, wetStrength: 0.65 }
+      { kind: "architecture", snowStrength: 1.0, wetStrength: 0.65, translucency: false, wind: false }
     );
 
     const curbMat = applySeasonalShader(
@@ -325,19 +353,40 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
         roughness: 0.84,
         metalness: 0.04,
       }),
-      { kind: "architecture", snowStrength: 0.95, wetStrength: 0.6 }
+      { kind: "architecture", snowStrength: 0.95, wetStrength: 0.6, translucency: false, wind: false }
     );
 
-    const paverMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({
-        map: textures.paver.map,
-        bumpMap: textures.paver.bumpMap,
-        bumpScale: 0.035,
-        roughness: 0.76,
-        metalness: 0.05,
-      }),
-      { kind: "architecture", snowStrength: 0.85, wetStrength: 0.72 }
-    );
+    const paverMat =
+      graphicsQuality === "low"
+        ? applySeasonalShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.paver.map,
+              bumpMap: textures.paver.bumpMap,
+              bumpScale: 0.035,
+              roughness: 0.76,
+              metalness: 0.05,
+            }),
+            { kind: "architecture", snowStrength: 0.85, wetStrength: 0.72, translucency: false, wind: false }
+          )
+        : applyParallaxOcclusionShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.paver.map,
+              roughness: 0.74,
+              metalness: 0.05,
+              envMapIntensity: 1.35,
+            }),
+            {
+              heightMap: textures.paverHeight,
+              pomScale: 0.036,
+              layers: pomLayers,
+              uvRepeat: [6, 6],
+              maxDist: 52,
+              normalStrength: 3.9,
+              kind: "architecture",
+              snowStrength: 0.85,
+              wetStrength: 0.72,
+            }
+          );
 
     const shoreMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({
@@ -346,11 +395,11 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
         bumpScale: 0.06,
         roughness: 0.95,
       }),
-      { kind: "architecture", snowStrength: 0.95, wetStrength: 0.7 }
+      { kind: "architecture", snowStrength: 0.95, wetStrength: 0.7, translucency: false, wind: false }
     );
 
     return { terrainMat, asphaltMat, shoulderMat, curbMat, paverMat, shoreMat };
-  }, [textures]);
+  }, [textures, graphicsQuality]);
 
   const geometries = useMemo(() => {
     const curve = getRoadCurve();
@@ -448,10 +497,12 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
       textures.asphalt.map.dispose();
       textures.asphalt.bumpMap.dispose();
       textures.asphalt.roughnessMap.dispose();
+      textures.asphaltHeight.dispose();
       textures.grass.map.dispose();
       textures.grass.bumpMap.dispose();
       textures.paver.map.dispose();
       textures.paver.bumpMap.dispose();
+      textures.paverHeight.dispose();
       textures.concrete.map.dispose();
       textures.concrete.bumpMap.dispose();
       textures.waterNormal.dispose();
@@ -479,8 +530,8 @@ export function OpenWorldTerrain({ seasonStateRef, graphicsQuality }) {
       u.uCloudShade.value.lerpColors(palA.cloudShade, palB.cloudShade, k);
       u.uOvercast.value = THREE.MathUtils.clamp(s.rain * 0.96 + s.snow * 0.72, 0, 1);
       u.uTime.value = state.clock.elapsedTime;
-      const sunElev = THREE.MathUtils.lerp(0.62, 0.44, Math.max(s.rain * 0.6, s.snow * 0.5));
-      u.uSunDir.value.set(0.42, sunElev, -0.64).normalize();
+      // Sync sky dome sun disc exactly with live seasonal CSM sun direction!
+      u.uSunDir.value.copy(SEASON_UNIFORMS.uSunDir.value);
     }
 
     if (fogRef.current) {

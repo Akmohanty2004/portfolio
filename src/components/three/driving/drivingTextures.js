@@ -1329,3 +1329,213 @@ export function createSkillPlateTexture(name, group, accent = "#22d3ee") {
 
   return configureTex(canvas, { aniso: 4 });
 }
+
+/**
+ * Seamless high-contrast Parallax Occlusion Mapping (POM) height map for highway asphalt:
+ * deep stone aggregate pits, tarred expansion cracks, and worn tire tracks.
+ */
+export function createAsphaltHeightMap() {
+  const S = 512;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext("2d");
+
+  ctx.fillStyle = "#b8b8b8";
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle depressed wheel-track channels
+  const trackGrad = ctx.createLinearGradient(0, 0, S, 0);
+  trackGrad.addColorStop(0.0, "#cfcfcf");
+  trackGrad.addColorStop(0.24, "#969696");
+  trackGrad.addColorStop(0.5, "#c4c4c4");
+  trackGrad.addColorStop(0.76, "#969696");
+  trackGrad.addColorStop(1.0, "#cfcfcf");
+  ctx.globalAlpha = 0.55;
+  ctx.fillStyle = trackGrad;
+  ctx.fillRect(0, 0, S, S);
+  ctx.globalAlpha = 1;
+
+  // Coarse & fine crushed stone aggregate height relief
+  for (let i = 0; i < 6500; i++) {
+    const x = seeded(i * 5 + 3) * S;
+    const y = seeded(i * 5 + 7) * S;
+    const r = 0.9 + seeded(i * 5 + 11) * 2.4;
+    const v = Math.floor(85 + seeded(i * 7 + 13) * 165);
+    ctx.fillStyle = `rgba(${v},${v},${v},0.48)`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Deep recessed weathering cracks (dark height = carved fissure catching raking sun!)
+  for (let k = 0; k < 10; k++) {
+    let cx = seeded(k * 17 + 1) * S;
+    let cy = seeded(k * 17 + 2) * S;
+    ctx.strokeStyle = "rgba(18,18,18,0.88)";
+    ctx.lineWidth = 2.0 + seeded(k * 13) * 1.6;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    for (let s = 0; s < 16; s++) {
+      cx += (seeded(k * 37 + s * 3) - 0.48) * 32;
+      cy += (seeded(k * 41 + s * 5) - 0.25) * 30;
+      ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
+
+    // Slightly raised tar lip along fissure edges
+    ctx.strokeStyle = "rgba(235,235,235,0.22)";
+    ctx.lineWidth = 4.6;
+    ctx.stroke();
+  }
+
+  return configureTex(c, { srgb: false, clampS: false, aniso: 16 });
+}
+
+/**
+ * Seamless high-contrast POM height map for destination plaza stone pavers:
+ * deeply recessed grout/mortar channels + beveled chipped stone slabs.
+ */
+export function createPaverHeightMap(repeat = 6) {
+  const S = 512;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext("2d");
+
+  // Dark deep mortar bed
+  ctx.fillStyle = "#1a1a1a";
+  ctx.fillRect(0, 0, S, S);
+
+  const rows = 4;
+  const cols = 4;
+  const cw = S / cols;
+  const ch = S / rows;
+  const gap = 8;
+
+  for (let r = 0; r < rows; r++) {
+    const offsetX = r % 2 === 1 ? cw * 0.5 : 0;
+    for (let col = -1; col <= cols; col++) {
+      const x = col * cw + offsetX + gap * 0.5;
+      const y = r * ch + gap * 0.5;
+      const w = cw - gap;
+      const h = ch - gap;
+      const shade = Math.floor(195 + seeded(r * 19 + col * 11) * 52);
+
+      // Soft beveled outer rim transitioning up from mortar
+      ctx.fillStyle = `rgb(${Math.floor(shade * 0.65)},${Math.floor(shade * 0.65)},${Math.floor(shade * 0.65)})`;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = `rgb(${shade},${shade},${shade})`;
+      ctx.fillRect(x + 5, y + 5, w - 10, h - 10);
+
+      // Surface micro-pits & cracks on each stone tile
+      for (let p = 0; p < 24; p++) {
+        const px = x + 6 + seeded(r * 97 + col * 43 + p * 3) * (w - 12);
+        const py = y + 6 + seeded(r * 89 + col * 53 + p * 5) * (h - 12);
+        const pr = 1.5 + seeded(p * 17 + r * 3) * 4;
+        ctx.fillStyle = seeded(p * 29 + col) > 0.45 ? "rgba(120,120,120,0.28)" : "rgba(250,250,250,0.18)";
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  return configureTex(c, { repeatX: repeat, repeatY: repeat, srgb: false, aniso: 12 });
+}
+
+/**
+ * Seamless high-contrast POM height map for stratified granite quarry boulders.
+ */
+export function createRockHeightMap() {
+  const S = 512;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext("2d");
+
+  ctx.fillStyle = "#888888";
+  ctx.fillRect(0, 0, S, S);
+
+  // Horizontal sedimentary rock strata bands
+  for (let y = 0; y < S; y += 6) {
+    const n = Math.sin(y * 0.09) * 28 + Math.cos(y * 0.23) * 18;
+    const v = Math.floor(Math.min(255, Math.max(25, 130 + n)));
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(0, y, S, 7);
+  }
+
+  // Angular quartz & granite plate ledges
+  for (let i = 0; i < 420; i++) {
+    const px = seeded(i * 5 + 1) * S;
+    const py = seeded(i * 5 + 2) * S;
+    const rx = 10 + seeded(i * 5 + 3) * 34;
+    const ry = 6 + seeded(i * 5 + 4) * 18;
+    const val = Math.floor(40 + seeded(i * 7 + 5) * 210);
+    ctx.fillStyle = `rgba(${val},${val},${val},0.32)`;
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, (seeded(i * 11) - 0.5) * 0.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Deep sharp fissure cracks across granite face
+  for (let k = 0; k < 22; k++) {
+    let x = seeded(k * 13 + 3) * S;
+    let y = seeded(k * 13 + 7) * S;
+    ctx.strokeStyle = "rgba(12,12,12,0.85)";
+    ctx.lineWidth = 1.6 + seeded(k * 7) * 3.0;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    for (let s = 0; s < 10; s++) {
+      x += (seeded(k * 31 + s * 2) - 0.42) * 38;
+      y += (seeded(k * 23 + s * 3) - 0.45) * 32;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  return configureTex(c, { srgb: false, aniso: 8 });
+}
+
+/**
+ * Seamless high-contrast POM height map for deeply furrowed tree bark ridges.
+ */
+export function createBarkHeightMap() {
+  const S = 512;
+  const c = document.createElement("canvas");
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext("2d");
+
+  ctx.fillStyle = "#525252";
+  ctx.fillRect(0, 0, S, S);
+
+  // Vertical bark ridges
+  for (let i = 0; i < 62; i++) {
+    const baseX = (i / 62) * S;
+    const w = 4 + seeded(i * 7 + 1) * 7;
+    const bright = Math.floor(165 + seeded(i * 9 + 3) * 85);
+    ctx.strokeStyle = `rgba(${bright},${bright},${bright},0.85)`;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    for (let y = 0; y <= S; y += 24) {
+      const wobble = Math.sin(y * 0.045 + i * 1.7) * 5.5;
+      if (y === 0) ctx.moveTo(baseX + wobble, y);
+      else ctx.lineTo(baseX + wobble, y);
+    }
+    ctx.stroke();
+
+    // Deep dark furrow canyon beside ridge
+    ctx.strokeStyle = "rgba(12,12,12,0.82)";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    for (let y = 0; y <= S; y += 24) {
+      const wobble = Math.sin(y * 0.045 + i * 1.7) * 5.5 + w * 0.6;
+      if (y === 0) ctx.moveTo(baseX + wobble, y);
+      else ctx.lineTo(baseX + wobble, y);
+    }
+    ctx.stroke();
+  }
+
+  return configureTex(c, { repeatX: 2, repeatY: 3, srgb: false, aniso: 8 });
+}

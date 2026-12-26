@@ -12,12 +12,15 @@ import {
 } from "../../../constants/drivingWorldData";
 import { createFoliageCanopyTexture, createPineBoughTexture } from "../realisticAssets";
 import {
+  createBarkHeightMap,
   createBarkPbrMaps,
   createGrassTuftTexture,
   createPineSprigAlphaTexture,
+  createRockHeightMap,
   createRockPbrMaps,
 } from "./drivingTextures";
 import { applySeasonalShader } from "./seasonalMaterial";
+import { applyParallaxOcclusionShader } from "./pbrShaders";
 
 const OAK_TINTS = ["#ffffff", "#e7f6dc", "#d9f0c7", "#eef5cf", "#f0e7be"];
 const PINE_TINTS = ["#ffffff", "#d8eadc", "#c8e0cf", "#e3efe0"];
@@ -84,8 +87,31 @@ function distToTurnoutSeg(px, pz, ax, az, bx, bz) {
   return Math.hypot(px - (ax + t * vx), pz - (az + t * vz));
 }
 
+function buildCurvedOakTrunkGeo() {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -1.6, 0),
+    new THREE.Vector3(0.08, -0.55, -0.05),
+    new THREE.Vector3(-0.04, 0.55, 0.06),
+    new THREE.Vector3(0.04, 1.55, -0.02),
+  ]);
+  const geo = new THREE.TubeGeometry(curve, 12, 0.25, 10, false);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const hNorm = THREE.MathUtils.clamp((y + 1.6) / 3.15, 0, 1);
+    const flare = hNorm < 0.25 ? 1 + (0.25 - hNorm) * 2.1 : 1.0 - (hNorm - 0.25) * 0.42;
+    const ang = Math.atan2(z, x);
+    const rootRib = hNorm < 0.28 ? 1 + (0.28 - hNorm) * 0.72 * Math.pow(Math.abs(Math.sin(ang * 2.5)), 1.6) : 1.0;
+    pos.setXYZ(i, x * flare * rootRib, y, z * flare * rootRib);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
 function buildOrganicCanopyGeo() {
-  const raw = new THREE.IcosahedronGeometry(1.48, 2);
+  const raw = new THREE.IcosahedronGeometry(1.48, 3);
   const geo = mergeVertices(raw);
   raw.dispose();
   const pos = geo.attributes.position;
@@ -95,31 +121,52 @@ function buildOrganicCanopyGeo() {
     const z = pos.getZ(i);
     const n =
       1 +
-      0.19 * Math.sin(x * 2.5 + y * 1.9) +
-      0.14 * Math.cos(z * 2.8 - y * 2.2) +
-      0.1 * Math.sin((x + z) * 3.3);
-    pos.setXYZ(i, x * n * 1.15, y * n * 0.86, z * n * 1.15);
+      0.21 * Math.sin(x * 2.5 + y * 1.9) +
+      0.16 * Math.cos(z * 2.8 - y * 2.2) +
+      0.11 * Math.sin((x + z) * 3.5) +
+      0.06 * Math.cos((x - y + z) * 5.2);
+    pos.setXYZ(i, x * n * 1.15, y * n * 0.84, z * n * 1.15);
   }
   geo.computeVertexNormals();
   return geo;
 }
 
-function buildDisplacedBoulderGeo() {
-  const raw = new THREE.IcosahedronGeometry(1.15, 2);
+/**
+ * Photogrammetry-style stratified granite boulder with multi-octave crags,
+ * sedimentary ledge shelves, flat weathered base, and baked crevice AO vertex colors.
+ */
+function buildDisplacedBoulderGeo(detail = 3) {
+  const raw = new THREE.IcosahedronGeometry(1.15, detail);
   const geo = mergeVertices(raw);
   raw.dispose();
   const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const tmpCol = new THREE.Color();
+
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    const crag =
-      1 +
-      0.24 * Math.sin(x * 2.9 + 0.7) * Math.cos(z * 2.6 - 0.4) +
-      0.15 * Math.cos(y * 3.4 + x * 1.7);
-    const flatBottom = y < 0 ? 0.58 : 1.0;
-    pos.setXYZ(i, x * crag, y * crag * flatBottom, z * crag);
+    const strata = Math.sin(y * 5.2 + x * 1.4) * 0.085;
+    const ridgeA = 0.24 * Math.sin(x * 2.7 + 0.7) * Math.cos(z * 2.5 - 0.4);
+    const ridgeB = 0.14 * Math.cos(y * 3.6 + x * 2.1 - z * 1.6);
+    const micro = 0.055 * Math.sin((x + y + z) * 7.4);
+    const crag = 1 + strata + ridgeA + ridgeB + micro;
+    const flatBottom = y < -0.1 ? 0.52 : 1.0;
+    const nx = x * crag;
+    const ny = y * crag * flatBottom;
+    const nz = z * crag;
+    pos.setXYZ(i, nx, ny, nz);
+
+    // Bake realistic dark crevice AO + slight mossy top patina into vertex color
+    const ao = THREE.MathUtils.clamp(0.68 + (crag - 0.82) * 0.85, 0.48, 1.08);
+    const mossTop = THREE.MathUtils.smoothstep(ny, 0.35, 0.95) * Math.max(0, Math.sin(nx * 2.4 + nz * 2.1));
+    tmpCol.setRGB(ao * (1 - mossTop * 0.14), ao * (1 + mossTop * 0.08), ao * (1 - mossTop * 0.18));
+    colors[i * 3] = tmpCol.r;
+    colors[i * 3 + 1] = tmpCol.g;
+    colors[i * 3 + 2] = tmpCol.b;
   }
+  geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
   geo.computeVertexNormals();
   return geo;
 }
@@ -147,74 +194,120 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
 
   const textures = useMemo(() => {
     const bark = createBarkPbrMaps();
+    const barkHeight = createBarkHeightMap();
     const pineCore = createPineBoughTexture();
     const pineSprig = createPineSprigAlphaTexture();
     const canopyCore = createFoliageCanopyTexture("#1b4d26", "#2f7d38", "#6fbf4d", { opaque: true });
     const canopySpray = createFoliageCanopyTexture("#1b4d26", "#31823a", "#78c652", { opaque: false });
     const grassTuft = createGrassTuftTexture();
     const rock = createRockPbrMaps();
+    const rockHeight = createRockHeightMap();
     const lampPool = createLampPoolTexture();
-    return { bark, pineCore, pineSprig, canopyCore, canopySpray, grassTuft, rock, lampPool };
+    return { bark, barkHeight, pineCore, pineSprig, canopyCore, canopySpray, grassTuft, rock, rockHeight, lampPool };
   }, []);
 
   const geos = useMemo(
     () => ({
-      pineLow: buildScallopedSpruceTierGeo(2.2, 2.75, 22),
-      pineMid: buildScallopedSpruceTierGeo(1.68, 2.45, 20),
-      pineTop: buildScallopedSpruceTierGeo(1.12, 2.0, 18),
+      pineLow: buildScallopedSpruceTierGeo(2.2, 2.75, 24),
+      pineMid: buildScallopedSpruceTierGeo(1.68, 2.45, 22),
+      pineTop: buildScallopedSpruceTierGeo(1.12, 2.0, 20),
+      oakTrunk: buildCurvedOakTrunkGeo(),
       oakCanopy: buildOrganicCanopyGeo(),
-      boulder: buildDisplacedBoulderGeo(),
+      boulder: buildDisplacedBoulderGeo(graphicsQuality === "low" ? 2 : 3),
       lampArm: buildStreetlightArmGeo(),
     }),
-    []
+    [graphicsQuality]
   );
 
   const materials = useMemo(() => {
-    const barkMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({
-        map: textures.bark.map,
-        bumpMap: textures.bark.bumpMap,
-        bumpScale: 0.08,
-        roughness: 0.94,
-      }),
-      { kind: "architecture", snowStrength: 0.4, wetStrength: 0.7 }
-    );
+    const pomLayers = graphicsQuality === "low" ? 4 : graphicsQuality === "medium" ? 8 : 12;
+    const barkMat =
+      graphicsQuality === "low"
+        ? applySeasonalShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.bark.map,
+              bumpMap: textures.bark.bumpMap,
+              bumpScale: 0.08,
+              roughness: 0.94,
+            }),
+            { kind: "architecture", snowStrength: 0.4, wetStrength: 0.7 }
+          )
+        : applyParallaxOcclusionShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.bark.map,
+              roughness: 0.92,
+              metalness: 0.02,
+            }),
+            {
+              heightMap: textures.barkHeight,
+              pomScale: 0.042,
+              layers: Math.max(6, pomLayers - 2),
+              uvRepeat: [2, 3],
+              maxDist: 44,
+              normalStrength: 3.6,
+              kind: "architecture",
+              snowStrength: 0.4,
+              wetStrength: 0.72,
+            }
+          );
     const pineCoreMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({ map: textures.pineCore, roughness: 0.86 }),
-      { kind: "foliage", snowStrength: 1.0, wetStrength: 0.65 }
+      new THREE.MeshStandardMaterial({ map: textures.pineCore, roughness: 0.85 }),
+      { kind: "foliage", snowStrength: 1.0, wetStrength: 0.65, translucency: true, wind: true }
     );
     const pineSprigMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({
         map: textures.pineSprig,
         alphaTest: 0.34,
         side: THREE.DoubleSide,
-        roughness: 0.88,
+        roughness: 0.86,
       }),
-      { kind: "foliage", snowStrength: 0.95, wetStrength: 0.6 }
+      { kind: "foliage", snowStrength: 0.95, wetStrength: 0.6, translucency: true, wind: true }
     );
     const oakCanopyMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({ map: textures.canopyCore, roughness: 0.86 }),
-      { kind: "foliage", snowStrength: 0.82, wetStrength: 0.6 }
+      new THREE.MeshStandardMaterial({ map: textures.canopyCore, roughness: 0.84 }),
+      { kind: "foliage", snowStrength: 0.82, wetStrength: 0.6, translucency: true, wind: true }
     );
     const oakSprayMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({
         map: textures.canopySpray,
-        alphaTest: 0.38,
+        alphaTest: 0.36,
         side: THREE.DoubleSide,
-        roughness: 0.86,
+        roughness: 0.84,
       }),
-      { kind: "foliage", snowStrength: 0.86, wetStrength: 0.55 }
+      { kind: "foliage", snowStrength: 0.86, wetStrength: 0.55, translucency: true, wind: true }
     );
-    const rockMat = applySeasonalShader(
-      new THREE.MeshStandardMaterial({
-        map: textures.rock.map,
-        bumpMap: textures.rock.bumpMap,
-        bumpScale: 0.14,
-        roughness: 0.92,
-        metalness: 0.04,
-      }),
-      { kind: "architecture", snowStrength: 1.0, wetStrength: 0.72 }
-    );
+    const rockMat =
+      graphicsQuality === "low"
+        ? applySeasonalShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.rock.map,
+              bumpMap: textures.rock.bumpMap,
+              bumpScale: 0.14,
+              vertexColors: true,
+              roughness: 0.9,
+              metalness: 0.05,
+            }),
+            { kind: "architecture", snowStrength: 1.0, wetStrength: 0.74 }
+          )
+        : applyParallaxOcclusionShader(
+            new THREE.MeshStandardMaterial({
+              map: textures.rock.map,
+              vertexColors: true,
+              roughness: 0.88,
+              metalness: 0.05,
+            }),
+            {
+              heightMap: textures.rockHeight,
+              pomScale: 0.058,
+              layers: pomLayers,
+              uvRepeat: [1.5, 1.5],
+              maxDist: 62,
+              normalStrength: 4.1,
+              kind: "architecture",
+              snowStrength: 1.0,
+              wetStrength: 0.74,
+            }
+          );
     const lampBaseMat = applySeasonalShader(
       new THREE.MeshStandardMaterial({ color: "#94a3b8", roughness: 0.85 }),
       { kind: "architecture", snowStrength: 0.85, wetStrength: 0.6 }
@@ -243,7 +336,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       lampHousingMat,
       tuftMat,
     };
-  }, [textures]);
+  }, [textures, graphicsQuality]);
 
   // Build roadside reflective delineator guideposts + meadow grass/wildflower tuft placements
   const placements = useMemo(() => {
@@ -333,6 +426,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
     return () => {
       textures.bark.map.dispose();
       textures.bark.bumpMap.dispose();
+      textures.barkHeight.dispose();
       textures.pineCore.dispose();
       textures.pineSprig.dispose();
       textures.canopyCore.dispose();
@@ -340,6 +434,7 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
       textures.grassTuft.dispose();
       textures.rock.map.dispose();
       textures.rock.bumpMap.dispose();
+      textures.rockHeight.dispose();
       textures.lampPool.dispose();
       Object.values(geos).forEach((g) => g.dispose());
       Object.values(materials).forEach((m) => m.dispose());
@@ -693,12 +788,11 @@ export function InstancedWorldProps({ timeOfDayRef, seasonStateRef, graphicsQual
           </instancedMesh>
           <instancedMesh
             ref={oakTrunkRef}
-            args={[null, null, placements.oaks.length]}
+            args={[geos.oakTrunk, null, placements.oaks.length]}
             material={materials.barkMat}
             castShadow
-          >
-            <cylinderGeometry args={[0.16, 0.3, 3.1, 9]} />
-          </instancedMesh>
+            receiveShadow
+          />
           <instancedMesh
             ref={oakBranchLRef}
             args={[null, null, placements.oaks.length]}

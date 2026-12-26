@@ -44,6 +44,7 @@ export function WeatherEffects3D({
   carPhysRef,
   vehicleTypeRef,
   graphicsQuality,
+  disableWake = false,
 }) {
   const { camera } = useThree();
   const rainGroupRef = useRef(null);
@@ -337,7 +338,9 @@ export function WeatherEffects3D({
     }
 
     // 6. Tire Water Spray (Monsoon Rain) & Powder Snow Wake (Winter Snow) Behind Rear Wheels
-    if (wakeRef.current && wakeMatRef.current) {
+    if (disableWake && wakeRef.current) {
+      wakeRef.current.visible = false;
+    } else if (wakeRef.current && wakeMatRef.current) {
       const wakeStrength = Math.max(rainAmt, snowAmt);
       const cp = carPhysRef?.current;
       const spd = cp ? Math.abs(cp.speed || 0) : 0;
