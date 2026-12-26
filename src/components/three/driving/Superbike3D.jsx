@@ -173,8 +173,8 @@ export function Superbike3D({ bikeRef, telemetryRef, timeOfDayRef, envMapRef, ch
       }),
       {
         flopColor: "#fb7185",
-        flakeScale: 265.0,
-        flakeStrength: 0.94,
+        flakeScale: 144.0,
+        flakeStrength: 0.72,
         snowStrength: 0.14,
         wetStrength: 0.92,
       }

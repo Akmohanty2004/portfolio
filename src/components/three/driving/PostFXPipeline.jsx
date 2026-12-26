@@ -75,78 +75,56 @@ vec3 linearToSrgb(vec3 c) {
 void main() {
   vec2 uv = vUv;
 
-  // 1. Heat Haze Refraction (tailpipe exhaust shimmer + distant Summer tarmac mirage)
+  // 1. Heat Haze Refraction — strictly MASKED OFF the vehicle silhouette (zero wavy water ripple on car/bike body!)
   vec2 hazeOffset = vec2(0.0);
   float baseDepth01 = readDepth01(uv);
   float baseLinDepth = linearizeDepth(baseDepth01);
 
-  if (uExhaustStrength > 0.01) {
-    for (int i = 0; i < 2; i++) {
-      vec2 ep = uExhaustScreenPos[i];
-      if (ep.x < -0.2 || ep.x > 1.2 || ep.y < -0.2 || ep.y > 1.2) continue;
-      vec2 delta = uv - ep;
-      // Rising teardrop plume cone above exhaust tip
-      float dy = delta.y;
-      if (dy > -0.01 && dy < 0.095) {
-        float plumeW = 0.018 + dy * 0.28;
-        float horiz = exp(-(delta.x * delta.x) / max(plumeW * plumeW, 0.0001));
-        float vert = smoothstep(-0.01, 0.02, dy) * smoothstep(0.095, 0.02, dy);
-        float w = horiz * vert;
-        float waveX = sin(uv.y * 145.0 - uTime * 19.0 + float(i) * 2.1);
-        float waveY = cos(uv.x * 120.0 + uTime * 14.0);
-        hazeOffset += vec2(waveX * 0.0022, waveY * 0.0014) * w * uExhaustStrength;
-      }
-    }
-  }
-
-  // Hot asphalt distant mirage haze in Spring/Summer
-  if (uHeatHazeRoad > 0.01 && baseLinDepth > 0.04 && baseLinDepth < 0.72 && uv.y < 0.56) {
-    float horizonBand = smoothstep(0.04, 0.2, baseLinDepth) * smoothstep(0.56, 0.28, uv.y) * smoothstep(0.08, 0.25, uv.y);
-    float mWaveX = sin(uv.y * 170.0 - uTime * 9.5 + sin(uv.x * 24.0) * 1.4);
-    float mWaveY = cos(uv.x * 55.0 - uTime * 5.2);
-    hazeOffset += vec2(mWaveX * 0.0014, mWaveY * 0.0009) * horizonBand * uHeatHazeRoad;
-  }
-
-  vec2 sampleUv = clamp(uv + hazeOffset, 0.001, 0.999);
-  float centerMask = texture2D(tMask, sampleUv).r;
-  // Dilate mask check so background motion blur never bleeds across sharp vehicle/taillight edges
-  float maskHalo = max(
-    centerMask,
+  float baseMask = texture2D(tMask, uv).r;
+  float preMask = max(
+    baseMask,
     max(
-      max(texture2D(tMask, sampleUv + vec2(0.0075, 0.0)).r, texture2D(tMask, sampleUv - vec2(0.0075, 0.0)).r),
-      max(
-        max(texture2D(tMask, sampleUv + vec2(0.0, 0.009)).r, texture2D(tMask, sampleUv - vec2(0.0, 0.009)).r),
-        max(texture2D(tMask, sampleUv + vec2(0.006, 0.007)).r, texture2D(tMask, sampleUv - vec2(0.006, 0.007)).r)
-      )
+      max(texture2D(tMask, uv + vec2(0.012, 0.0)).r, texture2D(tMask, uv - vec2(0.012, 0.0)).r),
+      max(texture2D(tMask, uv + vec2(0.0, 0.014)).r, texture2D(tMask, uv - vec2(0.0, 0.014)).r)
     )
   );
 
-  // 2. Per-Object / Vehicle-Locked Motion Blur (asphalt & trees smear, car & bike STAY SHARP!)
-  vec3 color = texture2D(tColor, sampleUv).rgb;
-  if (uBlurStrength > 0.005 && maskHalo < 0.45 && baseDepth01 < 0.9995) {
-    vec3 worldP = reconstructWorldPos(sampleUv, baseDepth01);
-    vec4 prevClip = uPrevViewProj * vec4(worldP, 1.0);
-    vec2 prevUv = (prevClip.xy / max(abs(prevClip.w), 1e-5)) * 0.5 + 0.5;
-    vec2 vel = (sampleUv - prevUv) * uBlurStrength;
-    float velLen = length(vel);
-    if (velLen > 0.0012) {
-      float maxVel = 0.032;
-      if (velLen > maxVel) vel = vel * (maxVel / velLen);
-      vec3 accum = color;
-      float wSum = 1.0;
-      const int SAMPLES = 8;
-      for (int i = 1; i <= SAMPLES; i++) {
-        float t = (float(i) / float(SAMPLES)) - 0.5;
-        vec2 tapUv = clamp(sampleUv + vel * t * 1.45, 0.001, 0.999);
-        float tapMask = texture2D(tMask, tapUv).r;
-        // Reject taps landing on the sharp vehicle so it never ghosts into background!
-        float w = 1.0 - step(0.5, tapMask);
-        accum += texture2D(tColor, tapUv).rgb * w;
-        wSum += w;
+  // Only refract clear air strictly OUTSIDE the car/bike mask (never distorts body, glass, lights, or wheels!)
+  if (preMask < 0.02) {
+    if (uExhaustStrength > 0.01) {
+      for (int i = 0; i < 2; i++) {
+        vec2 ep = uExhaustScreenPos[i];
+        if (ep.x < -0.2 || ep.x > 1.2 || ep.y < -0.2 || ep.y > 1.2) continue;
+        vec2 delta = uv - ep;
+        float dy = delta.y;
+        if (dy > 0.0 && dy < 0.07) {
+          float plumeW = 0.014 + dy * 0.22;
+          float horiz = exp(-(delta.x * delta.x) / max(plumeW * plumeW, 0.0001));
+          float vert = smoothstep(0.0, 0.016, dy) * smoothstep(0.07, 0.016, dy);
+          float w = horiz * vert;
+          float waveX = sin(uv.y * 120.0 - uTime * 12.0 + float(i) * 2.1);
+          float waveY = cos(uv.x * 95.0 + uTime * 9.0);
+          hazeOffset += vec2(waveX * 0.00075, waveY * 0.00045) * w * uExhaustStrength;
+        }
       }
-      color = accum / max(wSum, 1.0);
+    }
+
+    // Whisper-subtle far-horizon asphalt mirage haze (far depth > 14% only, never foreground road/car)
+    if (uHeatHazeRoad > 0.01 && baseLinDepth > 0.14 && baseLinDepth < 0.72 && uv.y > 0.3 && uv.y < 0.5) {
+      float horizonBand = smoothstep(0.14, 0.32, baseLinDepth) * smoothstep(0.5, 0.38, uv.y) * smoothstep(0.3, 0.38, uv.y);
+      float mWaveX = sin(uv.y * 125.0 - uTime * 6.0 + sin(uv.x * 20.0) * 1.1);
+      hazeOffset += vec2(mWaveX * 0.00045, 0.0) * horizonBand * uHeatHazeRoad;
     }
   }
+
+  vec2 sampleUv = clamp(uv + hazeOffset, 0.001, 0.999);
+  // Double-guard: if shifted sample lands inside the vehicle mask, snap straight back to crisp unshifted UV
+  if (texture2D(tMask, sampleUv).r > 0.02) {
+    sampleUv = uv;
+  }
+
+  // 2. Keep left/right sides & entire viewport razor sharp (motion blur disabled per user preference!)
+  vec3 color = texture2D(tColor, sampleUv).rgb;
 
   // 3. Volumetric Screen-Space God Rays (Crepuscular Sunbeams occluded by trees/mountains/buildings)
   if (uGodRayStrength > 0.01 && uSunVisibility > 0.01) {
@@ -295,12 +273,9 @@ function executePostFxFrame(
         u.uExhaustScreenPos.value[i].set(-1, -1);
       }
     }
-    u.uExhaustStrength.value = THREE.MathUtils.clamp(
-      0.55 + Math.min(0.65, spd * 0.025) - s.rain * 0.35,
-      0.15,
-      1.15
-    );
-    u.uBlurStrength.value = THREE.MathUtils.smoothstep(spd, 2.8, 22.0) * 0.92;
+    u.uExhaustStrength.value =
+      spd > 1.5 ? THREE.MathUtils.clamp((0.25 + Math.min(0.25, spd * 0.01)) * (1 - s.rain * 0.6), 0, 0.42) : 0;
+    u.uBlurStrength.value = 0;
   } else {
     u.uExhaustStrength.value = 0;
     u.uBlurStrength.value = 0;

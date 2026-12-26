@@ -58,7 +58,7 @@ export function VehicleReflectionProbe({
       magFilter: THREE.LinearFilter,
       type,
     });
-    const cubeCam = new THREE.CubeCamera(0.75, 620, cubeRT);
+    const cubeCam = new THREE.CubeCamera(1.45, 620, cubeRT);
     return { cubeRT, cubeCam };
   }, [gl, graphicsQuality]);
 

@@ -97,27 +97,26 @@ ${buildColorSnippet("car", snowStrength, wetStrength)}
   vec3 sunDirW = normalize( uSunDir );
   vec3 halfVec = normalize( sunDirW + viewDirW );
   float distToCam = length( cameraPosition - vSeasonWorldPos );
-  float distFade = 1.0 - smoothstep( 14.0, 38.0, distToCam );
+  float distFade = 1.0 - smoothstep( 8.5, 22.0, distToCam );
 
   vec3 cellA = floor( vFlakeObjPos * uFlakeScale );
-  vec3 cellB = floor( ( vFlakeObjPos + vec3( 0.0023, 0.0017, 0.0031 ) ) * ( uFlakeScale * 1.63 ) );
+  vec3 cellB = floor( ( vFlakeObjPos + vec3( 0.0031, 0.0023, 0.0041 ) ) * ( uFlakeScale * 1.45 ) );
   vec3 rndA = flakeHash33( cellA );
   vec3 rndB = flakeHash33( cellB );
 
-  vec3 jitterA = normalize( worldN + ( rndA * 2.0 - 1.0 ) * 0.46 );
-  vec3 jitterB = normalize( worldN + ( rndB * 2.0 - 1.0 ) * 0.54 );
+  vec3 jitterA = normalize( worldN + ( rndA * 2.0 - 1.0 ) * 0.28 );
+  vec3 jitterB = normalize( worldN + ( rndB * 2.0 - 1.0 ) * 0.34 );
 
-  float flakeMaskA = smoothstep( 0.45, 0.96, rndA.z );
-  float flakeMaskB = smoothstep( 0.62, 0.98, rndB.x );
+  float flakeMaskA = smoothstep( 0.56, 0.96, rndA.z );
+  float flakeMaskB = smoothstep( 0.72, 0.98, rndB.x );
 
-  float specA = pow( max( dot( jitterA, halfVec ), 0.0 ), 38.0 ) * flakeMaskA;
-  float specB = pow( max( dot( jitterB, halfVec ), 0.0 ), 76.0 ) * flakeMaskB * 1.45;
-  // Secondary sky/environment glint shimmer at grazing angles
-  float envGlint = pow( max( dot( jitterA, viewDirW ), 0.0 ), 18.0 ) * flakeMaskA * 0.14;
+  float specA = pow( max( dot( jitterA, halfVec ), 0.0 ), 26.0 ) * flakeMaskA;
+  float specB = pow( max( dot( jitterB, halfVec ), 0.0 ), 46.0 ) * flakeMaskB * 0.95;
+  float envGlint = pow( max( dot( jitterA, viewDirW ), 0.0 ), 16.0 ) * flakeMaskA * 0.06;
 
-  float litFace = smoothstep( -0.1, 0.35, dot( worldN, sunDirW ) );
+  float litFace = smoothstep( -0.05, 0.4, dot( worldN, sunDirW ) );
   float clearMask = ( 1.0 - seasonMaskSnow ) * mix( 1.0, 0.45, uRain );
-  float sparkle = ( ( specA * 0.9 + specB ) * litFace * ( uSunIntensity * 0.45 ) + envGlint ) * distFade * clearMask * uFlakeStrength;
+  float sparkle = min( 0.34, ( ( specA * 0.55 + specB * 0.65 ) * litFace * ( uSunIntensity * 0.34 ) + envGlint ) * distFade * clearMask * uFlakeStrength );
 
   // Sparkles reflect a crisp blend of silver-white sun & pearlescent flop color
   vec3 sparkleTint = mix( uFlopColor, vec3( 1.0, 0.99, 0.96 ), 0.62 ) * uSunColor;

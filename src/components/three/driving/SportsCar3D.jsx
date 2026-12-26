@@ -186,8 +186,8 @@ export function SportsCar3D({ carRef, telemetryRef, timeOfDayRef, envMapRef }) {
       }),
       {
         flopColor: "#38bdf8",
-        flakeScale: 245.0,
-        flakeStrength: 0.92,
+        flakeScale: 132.0,
+        flakeStrength: 0.68,
         snowStrength: 0.16,
         wetStrength: 0.92,
       }
